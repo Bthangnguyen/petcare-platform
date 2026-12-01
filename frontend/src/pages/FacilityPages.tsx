@@ -4,6 +4,7 @@ import { ApiError, get, post, type Availability, type BookingView, type Facility
 import { useAuth } from '../auth';
 import { Alert, ErrorBox, Field, PageTitle, Spinner } from '../components/ui';
 import { TYPE_LABEL, formatDate, formatMoney, today, weekdayLabel } from '../format';
+import { FacilityReviews } from './ReviewPages';
 
 const AREAS = ['Quận 1', 'Quận 3', 'Bình Thạnh', 'Thủ Đức'];
 const EMPTY_FILTERS = { q: '', area: '', type: '', minPrice: '', maxPrice: '', sort: 'name' };
@@ -108,6 +109,7 @@ export function FacilitiesPage() {
                 <option value="name">Tên</option>
                 <option value="priceAsc">Giá thấp đến cao</option>
                 <option value="priceDesc">Giá cao đến thấp</option>
+                <option value="ratingDesc">Điểm đánh giá cao nhất</option>
               </select>
             </label>
           </div>
@@ -130,7 +132,7 @@ export function FacilitiesPage() {
                   <span>
                     Giá từ <strong>{formatMoney(f.startingPrice)}</strong>
                   </span>
-                  <span className="muted">{f.averageRating ? `★ ${f.averageRating}` : 'Chưa có đánh giá'}</span>
+                  <span className="muted">{f.averageRating !== null ? `★ ${f.averageRating.toFixed(1)} · ${(f as FacilitySummary & { ratingCount: number }).ratingCount} đánh giá` : 'Chưa có đánh giá'}</span>
                 </div>
               </article>
             ))}
@@ -297,6 +299,8 @@ export function FacilityDetailPage() {
         </table>
         {detail.staff.length > 0 && <p className="muted">Nhân viên: {detail.staff.map((s) => s.name).join(', ')}</p>}
       </section>
+
+      <FacilityReviews facilityId={id} />
 
       <section className="card" aria-labelledby="booking-title">
         <h2 id="booking-title">Đặt lịch</h2>

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { notFound } from '../../common/errors';
 import { Facility, FacilityRepository, Service, ServiceType, StaffMember, Shift } from './facility.repository';
+import { NoRatings, type RatingReader } from '../review/review.port';
 
 export const searchSchema = z.object({
   area: z.string().trim().optional(),
@@ -8,7 +9,7 @@ export const searchSchema = z.object({
   q: z.string().trim().optional(),
   minPrice: z.coerce.number().min(0).optional(),
   maxPrice: z.coerce.number().min(0).optional(),
-  sort: z.enum(['name', 'priceAsc', 'priceDesc']).optional().default('name'),
+  sort: z.enum(['name', 'priceAsc', 'priceDesc', 'ratingDesc']).optional().default('name'),
 });
 export type SearchCriteria = z.infer<typeof searchSchema>;
 
@@ -21,6 +22,7 @@ export interface FacilitySummary {
   serviceNames: string[];
   startingPrice: number;
   averageRating: number | null;
+  ratingAverage: number | null;
   ratingCount: number;
 }
 
@@ -38,7 +40,7 @@ const stripAccents = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').r
 
 /** UC06 (search) and the read operations of the catalog; realizes FacilityCatalogReader. */
 export class FacilityCatalogService implements FacilityCatalogReader {
-  constructor(private readonly repo: FacilityRepository) {}
+  constructor(private readonly repo: FacilityRepository, private readonly ratings: RatingReader = new NoRatings()) {}
 
   getFacility(id: string) {
     return this.repo.findFacilityById(id);
@@ -74,6 +76,7 @@ export class FacilityCatalogService implements FacilityCatalogReader {
       if (c.maxPrice !== undefined) services = services.filter((s) => s.price <= c.maxPrice!);
       if (!services.length) continue;
       if (q && !stripAccents(`${f.name} ${f.address} ${services.map((s) => s.name).join(' ')}`).includes(q)) continue;
+      const rating = this.ratings.getRatingSummary(f.id);
       out.push({
         id: f.id,
         name: f.name,
@@ -82,12 +85,14 @@ export class FacilityCatalogService implements FacilityCatalogReader {
         serviceTypes: [...new Set(services.map((s) => s.type))],
         serviceNames: services.map((s) => s.name),
         startingPrice: Math.min(...services.map((s) => s.price)),
-        averageRating: null, // reviews (UC20) are not implemented yet
-        ratingCount: 0,
+        averageRating: rating.average,
+        ratingAverage: rating.average,
+        ratingCount: rating.count,
       });
     }
     if (c.sort === 'priceAsc') out.sort((a, b) => a.startingPrice - b.startingPrice || a.name.localeCompare(b.name));
     else if (c.sort === 'priceDesc') out.sort((a, b) => b.startingPrice - a.startingPrice || a.name.localeCompare(b.name));
+    else if (c.sort === 'ratingDesc') out.sort((a, b) => (b.averageRating ?? -1) - (a.averageRating ?? -1) || b.ratingCount - a.ratingCount || a.name.localeCompare(b.name, 'vi'));
     else out.sort((a, b) => a.name.localeCompare(b.name, 'vi'));
     return out;
   }
@@ -96,11 +101,14 @@ export class FacilityCatalogService implements FacilityCatalogReader {
   getFacilityDetail(id: string) {
     const f = this.repo.findFacilityById(id);
     if (!f || !this.isBookable(id)) throw notFound('Không tìm thấy cơ sở.');
+    const rating = this.ratings.getRatingSummary(id);
     return {
       facility: { id: f.id, name: f.name, area: f.area, address: f.address, phone: f.phone, description: f.description, openingHours: f.openingHours },
       services: this.repo.findServicesByFacility(id, true),
       staff: this.repo.findStaffByFacility(id).map((s) => ({ id: s.id, name: s.name, position: s.position })),
-      averageRating: null as number | null,
+      averageRating: rating.average,
+      ratingAverage: rating.average,
+      ratingCount: rating.count,
       reviews: [] as unknown[],
     };
   }

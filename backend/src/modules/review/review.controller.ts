@@ -1,17 +1,27 @@
 import { Router } from 'express';
-import { notImplemented } from '../../common/api';
+import { handler, send, validate } from '../../common/api';
+import { requireRole } from '../../common/authMiddleware';
 import type { AppDeps } from '../../common/deps';
+import { ReviewRepository } from './review.repository';
+import { ReviewService, createReviewSchema, reviewContentSchema } from './review.service';
 
 /**
  * UC20 – owner: Quân.
  * Pet owner reviews a completed booking (1 review per booking); rating summary of a facility. Table: reviews.
- * Mounted in app.ts at /api/reviews  (any logged-in user; the services check the role).
- *
- * To implement: replace the placeholder below by your routes (see facility.controller.ts for the style: handler, validate with zod, send),
- * put the business rules in a service class and the SQL in a repository class of your own files in this folder, and add API tests.
+ * Mounted in app.ts at /api/reviews. Public facility reviews are readable without a session;
+ * private operations authenticate PET_OWNER and the service enforces booking ownership.
  */
-export function reviewRouter(_deps: AppDeps): Router {
+export function reviewRouter(deps: AppDeps): Router {
   const r = Router();
-  r.use(notImplemented('UC20'));
+  const service = new ReviewService(new ReviewRepository(deps.db), deps.bookings, deps.clock);
+  r.get('/facility/:facilityId', handler((req, res) => {
+    const id = req.params.facilityId ?? '';
+    deps.catalog.getFacilityDetail(id);
+    send(req, res, { items: service.listPublished(id), ...service.getRatingSummary(id) });
+  }));
+  r.use(deps.auth, requireRole('PET_OWNER'));
+  r.get('/mine', handler((req, res) => send(req, res, service.listMine(req.ctx!.actorId))));
+  r.post('/', handler((req, res) => send(req, res, service.create(req.ctx!.actorId, validate(createReviewSchema, req.body)), 201)));
+  r.put('/:id', handler((req, res) => send(req, res, service.update(req.ctx!.actorId, req.params.id ?? '', validate(reviewContentSchema, req.body)))));
   return r;
 }
