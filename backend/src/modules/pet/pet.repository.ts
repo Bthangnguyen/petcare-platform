@@ -1,4 +1,5 @@
 import type { Db } from '../../db/database';
+import { StaffResultRepository } from './staffResult.repository';
 
 export type PetStatus = 'ACTIVE' | 'ARCHIVED';
 
@@ -49,6 +50,10 @@ const mapPet = (r: any): Pet => ({
 /** Persists Pet, WeightRecord and VaccinationRecord. */
 export class PetRepository {
   constructor(private readonly db: Db) {}
+
+  findServiceHistory(petId: string) {
+    return new StaffResultRepository(this.db).history(petId);
+  }
 
   findPetById(id: string): Pet | undefined {
     const r = this.db.prepare('SELECT * FROM pets WHERE id = ?').get(id);

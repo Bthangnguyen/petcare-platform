@@ -120,6 +120,11 @@ export class PetProfileService {
     return { pet, weights: this.pets.findWeights(pet.id), vaccinations: this.pets.findVaccinations(pet.id) };
   }
 
+  getServiceHistory(ownerId: string, petId: string) {
+    this.ownedPet(ownerId, petId);
+    return this.pets.findServiceHistory(petId);
+  }
+
   addWeightRecord(ownerId: string, petId: string, weightKg: number, recordedAt: string): WeightRecord {
     const pet = this.ownedPet(ownerId, petId);
     if (recordedAt > this.today()) throw badRequest('Dữ liệu chưa hợp lệ.', { recordedAt: 'Ngày cân không được ở tương lai.' });

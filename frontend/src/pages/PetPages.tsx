@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ApiError, get, post, put, type Pet, type VaccinationRecord, type WeightRecord } from '../api';
 import { Alert, ErrorBox, Field, PageTitle, Spinner } from '../components/ui';
 import { formatDate, today } from '../format';
+import { ServiceHistory, type ServiceResult } from './StaffPages';
 
 /** UC03 "My pets": list of pets with the actions view, edit and archive. */
 export function PetsPage() {
@@ -253,8 +254,20 @@ export function PetDetailPage() {
       </div>
       <WeightSection petId={pet.id} weights={weights} onChanged={load} />
       <VaccinationSection petId={pet.id} items={vaccinations} onChanged={load} />
+      <PetServiceHistory key={pet.id} petId={pet.id} />
     </>
   );
+}
+
+function PetServiceHistory({ petId }: { petId: string }) {
+  const [records, setRecords] = useState<ServiceResult[]>();
+  const [error, setError] = useState<unknown>();
+  useEffect(() => { get<ServiceResult[]>(`/pets/${petId}/health`).then(setRecords).catch(setError); }, [petId]);
+  return <section className="card">
+    <ErrorBox error={error} />
+    {!records && !error && <Spinner />}
+    {records && <ServiceHistory records={records} />}
+  </section>;
 }
 
 function WeightSection({ petId, weights, onChanged }: { petId: string; weights: WeightRecord[]; onChanged: () => void }) {
