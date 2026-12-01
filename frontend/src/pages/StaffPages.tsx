@@ -15,6 +15,12 @@ export interface ServiceResult {
   recommendations: string;
   status: 'DRAFT' | 'SUBMITTED';
   version: number;
+  draftHealth?: {
+    weightKg: number | null;
+    vaccineName: string;
+    vaccineDate: string;
+    vaccineNextDueDate: string;
+  };
 }
 
 const canRecord = (status: string) => ['CHECKED_IN', 'IN_PROGRESS', 'COMPLETED'].includes(status);
@@ -77,6 +83,11 @@ function ResultForm({ id }: { id: string }) {
       setFindings(value.result?.findings ?? '');
       setNotes(value.result?.notes ?? '');
       setRecommendations(value.result?.recommendations ?? '');
+      const health = value.result?.draftHealth;
+      setWeight(health?.weightKg == null ? '' : String(health.weightKg));
+      setVaccineName(health?.vaccineName ?? '');
+      setVaccineDate(health?.vaccineDate ?? '');
+      setNextDueDate(health?.vaccineNextDueDate ?? '');
     }).catch((err) => { if (current) setError(err); });
     return () => { current = false; };
   }, [path]);
@@ -90,7 +101,10 @@ function ResultForm({ id }: { id: string }) {
     try {
       const result = await post<ServiceResult>(`${path}/result`, {
         findings, notes, recommendations, saveDraft,
-        ...(editing ? { expectedVersion: data.result?.version } : saveDraft ? {} : {
+        ...(editing ? { expectedVersion: data.result?.version } : saveDraft ? {
+          draftHealth: { weightKg: weight ? Number(weight) : null,
+            vaccineName, vaccineDate, vaccineNextDueDate: nextDueDate },
+        } : {
           ...(weight ? { weightKg: Number(weight), confirmWeight } : {}),
           ...(vaccineName || vaccineDate || nextDueDate ? {
             vaccine: { name: vaccineName, date: vaccineDate, nextDueDate: nextDueDate || null }, confirmNoDueDate,
@@ -143,13 +157,13 @@ function ResultForm({ id }: { id: string }) {
           <Field label="Khuyến nghị" htmlFor="staff-recommendations"><textarea id="staff-recommendations" value={recommendations} onChange={(e) => setRecommendations(e.target.value)} maxLength={2000} /></Field>
           {!editing && <fieldset>
             <legend>Cân nặng và tiêm phòng (không bắt buộc)</legend>
-            <Field label="Cân nặng (kg)" htmlFor="staff-weight" error={fields.weightKg}>
+            <Field label="Cân nặng (kg)" htmlFor="staff-weight" error={fields.weightKg ?? fields['draftHealth.weightKg']}>
               <input id="staff-weight" type="number" min="0.01" step="any" value={weight} onChange={(e) => {
                 setWeight(e.target.value); setConfirmWeight(false);
               }} />
             </Field>
             {fields.confirmWeight && <label><input type="checkbox" checked={confirmWeight} onChange={(e) => setConfirmWeight(e.target.checked)} /> {fields.confirmWeight}</label>}
-            <Field label="Tên vắc-xin" htmlFor="staff-vaccine" error={fields['vaccine.name']}>
+            <Field label="Tên vắc-xin" htmlFor="staff-vaccine" error={fields['vaccine.name'] ?? fields['draftHealth.vaccineName']}>
               <input id="staff-vaccine" value={vaccineName} onChange={(e) => { setVaccineName(e.target.value); setConfirmNoDueDate(false); }} />
             </Field>
             <Field label="Ngày tiêm" htmlFor="staff-vaccine-date" error={fields['vaccine.date'] ?? fields.injectionDate}>
@@ -159,7 +173,7 @@ function ResultForm({ id }: { id: string }) {
               <input id="staff-due-date" type="date" value={nextDueDate} onChange={(e) => { setNextDueDate(e.target.value); setConfirmNoDueDate(false); }} />
             </Field>
             {fields.confirmNoDueDate && <label><input type="checkbox" checked={confirmNoDueDate} onChange={(e) => setConfirmNoDueDate(e.target.checked)} /> Xác nhận không cần ngày tiêm nhắc</label>}
-            <p className="muted">Bản nháp lưu nội dung báo cáo. Cân nặng và tiêm phòng được lưu khi gửi kết quả.</p>
+            <p className="muted">Bản nháp giữ toàn bộ thông tin đã nhập. Khi gửi kết quả, cân nặng và tiêm phòng mới được cập nhật vào hồ sơ thú cưng.</p>
           </fieldset>}
           <div className="actions">
             {editing ? <button type="button" className="btn btn-light" disabled={saving} onClick={() => { setEditing(false); setError(undefined); setFields({}); }}>Hủy sửa</button>

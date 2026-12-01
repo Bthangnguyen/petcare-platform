@@ -1,5 +1,12 @@
 import type { Db } from '../../db/database';
 
+export interface DraftHealth {
+  weightKg: number | null;
+  vaccineName: string;
+  vaccineDate: string;
+  vaccineNextDueDate: string;
+}
+
 export interface StaffResult {
   id: string;
   petId: string;
@@ -15,6 +22,7 @@ export interface StaffResult {
   version: number;
   createdAt: string;
   updatedAt: string;
+  draftHealth?: DraftHealth;
 }
 
 const columns = `id, pet_id AS petId, booking_id AS bookingId, facility_id AS facilityId,
@@ -25,7 +33,26 @@ export class StaffResultRepository {
   constructor(private readonly db: Db) {}
 
   find(bookingId: string): StaffResult | undefined {
-    return this.db.prepare(`SELECT ${columns} FROM health_records WHERE booking_id = ?`).get(bookingId) as StaffResult | undefined;
+    const result = this.db.prepare(`SELECT ${columns} FROM health_records WHERE booking_id = ?`).get(bookingId) as StaffResult | undefined;
+    if (result?.status === 'DRAFT') {
+      result.draftHealth = this.db.prepare(`SELECT weight_kg AS weightKg, vaccine_name AS vaccineName,
+        vaccine_date AS vaccineDate, vaccine_next_due_date AS vaccineNextDueDate
+        FROM health_record_drafts WHERE record_id = ?`).get(result.id) as DraftHealth | undefined;
+    }
+    return result;
+  }
+
+  saveDraftHealth(recordId: string, health: DraftHealth): void {
+    this.db.prepare(`INSERT INTO health_record_drafts
+      (record_id, weight_kg, vaccine_name, vaccine_date, vaccine_next_due_date)
+      VALUES (?, ?, ?, ?, ?) ON CONFLICT(record_id) DO UPDATE SET
+      weight_kg=excluded.weight_kg, vaccine_name=excluded.vaccine_name,
+      vaccine_date=excluded.vaccine_date, vaccine_next_due_date=excluded.vaccine_next_due_date`)
+      .run(recordId, health.weightKg, health.vaccineName, health.vaccineDate, health.vaccineNextDueDate);
+  }
+
+  clearDraftHealth(recordId: string): void {
+    this.db.prepare('DELETE FROM health_record_drafts WHERE record_id = ?').run(recordId);
   }
 
   history(petId: string): StaffResult[] {
@@ -56,6 +83,11 @@ export class StaffResultRepository {
         @notes, @recommendations, @status, @version, @createdAt, @updatedAt)
       ON CONFLICT(booking_id) DO UPDATE SET staff_id=excluded.staff_id, findings=excluded.findings,
         notes=excluded.notes, recommendations=excluded.recommendations, status=excluded.status,
-        version=excluded.version, updated_at=excluded.updated_at`).run(result);
+        version=excluded.version, updated_at=excluded.updated_at`).run({
+          id: result.id, petId: result.petId, bookingId: result.bookingId, facilityId: result.facilityId,
+          staffId: result.staffId, serviceName: result.serviceName, serviceDate: result.serviceDate,
+          findings: result.findings, notes: result.notes, recommendations: result.recommendations,
+          status: result.status, version: result.version, createdAt: result.createdAt, updatedAt: result.updatedAt,
+        });
   }
 }

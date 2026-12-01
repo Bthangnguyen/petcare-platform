@@ -49,6 +49,22 @@ test('UC16 validates and submits health data, hides drafts and retains correctio
     assert.equal((await call(`${path}/result`, staff, { ...result, saveDraft: true })).body.data.status, 'DRAFT');
     assert.deepEqual((await call(history, owner)).body.data, []);
     assert.equal((await call(path, staff)).body.data.booking.status, 'CHECKED_IN');
+    const beforeDraft = (await call(`/pets/${detail.body.data.pet.pet.id}`, owner)).body.data;
+    const draftHealth = { weightKg: 15, vaccineName: 'Vắc-xin đang nhập', vaccineDate: '', vaccineNextDueDate: '' };
+    const savedDraft = await call(`${path}/result`, staff, { ...result, saveDraft: true, draftHealth });
+    assert.equal(savedDraft.status, 200);
+    assert.deepEqual(savedDraft.body.data.draftHealth, draftHealth);
+    assert.deepEqual((await call(path, staff)).body.data.result.draftHealth, draftHealth);
+    assert.deepEqual((await call(history, owner)).body.data, []);
+    const afterDraft = (await call(`/pets/${detail.body.data.pet.pet.id}`, owner)).body.data;
+    assert.deepEqual(afterDraft.weights, beforeDraft.weights);
+    assert.deepEqual(afterDraft.vaccinations, beforeDraft.vaccinations);
+    assert.equal(reminder.mock.callCount(), 0);
+    assert.deepEqual(db.prepare("SELECT COUNT(*) AS n FROM notifications WHERE type = 'RESULT_ADDED'").get(), { n: 0 });
+    const clearedHealth = { weightKg: null, vaccineName: '', vaccineDate: '', vaccineNextDueDate: '' };
+    assert.equal((await call(`${path}/result`, staff, { ...result, saveDraft: true, draftHealth: clearedHealth })).status, 200);
+    assert.deepEqual((await call(path, staff)).body.data.result.draftHealth, clearedHealth);
+    assert.equal((await call(`${path}/result`, staff, { ...result, saveDraft: true, draftHealth })).status, 200);
     now = new Date(now.getTime() + 25 * 3_600_000); // The correction window starts at submission, not draft creation.
     staff = await login('hang.staff@example.com');
     owner = await login('an.owner@example.com');
@@ -60,12 +76,23 @@ test('UC16 validates and submits health data, hides drafts and retains correctio
     assert.equal((await call(path, staff)).body.data.booking.status, 'CHECKED_IN');
     assert.deepEqual((await call(history, owner)).body.data, []);
     assert.equal(reminder.mock.callCount(), 0);
+    assert.deepEqual((await call(path, staff)).body.data.result.draftHealth, draftHealth);
+
+    const rejectedSubmission = await call(`${path}/result`, staff, {
+      ...result, weightKg: 15, confirmWeight: true,
+      vaccine: { name: 'Ngày tiêm sai', date: '2099-01-01' }, confirmNoDueDate: true,
+    });
+    assert.equal(rejectedSubmission.status, 400);
+    assert.deepEqual((await call(path, staff)).body.data.result.draftHealth, draftHealth);
+    assert.deepEqual((await call(`/pets/${detail.body.data.pet.pet.id}`, owner)).body.data.weights, beforeDraft.weights);
 
     const submitted = await call(`${path}/result`, staff, {
       ...result, weightKg: 15, confirmWeight: true, vaccine: { ...vaccine, nextDueDate: '2027-12-01' },
     });
     assert.equal(submitted.status, 200);
     assert.equal(submitted.body.data.status, 'SUBMITTED');
+    assert.deepEqual(db.prepare('SELECT COUNT(*) AS n FROM health_record_drafts').get(), { n: 0 });
+    assert.equal((await call(path, staff)).body.data.result.draftHealth, undefined);
     const submittedDetail = (await call(path, staff)).body.data;
     assert.equal(submittedDetail.booking.status, 'COMPLETED');
     assert.equal(submittedDetail.history[0].facilityName, detail.body.data.booking.facility.name);
@@ -89,6 +116,8 @@ test('UC16 validates and submits health data, hides drafts and retains correctio
     staff = await login('hang.staff@example.com');
     owner = await login('an.owner@example.com');
     const correction = { ...result, findings: 'Kết quả đã chỉnh sửa', expectedVersion: 1 };
+    assert.equal((await call(`${path}/result`, staff, { ...correction, weightKg: 14 })).status, 400);
+    assert.equal((await call(`${path}/result`, staff, { ...correction, vaccine })).status, 400);
     assert.equal((await call(path, staff)).body.data.canCorrect, true);
     assert.equal((await call(`${path}/result`, staff, correction)).body.data.version, 2);
     assert.equal((await call(`${path}/result`, staff, correction)).body.error.code, 'RESULT_VERSION_CHANGED');
