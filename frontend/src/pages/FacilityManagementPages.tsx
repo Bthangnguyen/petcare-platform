@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ApiError, get, post, put } from '../api';
-import { Alert, ComingSoon, ErrorBox, Field, PageTitle, Spinner } from '../components/ui';
-import { TYPE_LABEL, formatMoney } from '../format';
+import { ApiError, api, get, post, put } from '../api';
+import { Alert, ErrorBox, Field, PageTitle, Spinner } from '../components/ui';
+import { TYPE_LABEL, WEEKDAY, formatMoney } from '../format';
 
 interface OwnerFacility {
   id: string;
@@ -558,7 +558,695 @@ export function FacilityServicesPage() {
   );
 }
 
-/** UC14 - owner: Trường. */
+interface FacilityServiceOption {
+  id: string;
+  name: string;
+  type: 'GROOMING' | 'VETERINARY' | 'BOARDING';
+  active: boolean;
+}
+
+interface StaffShift {
+  id: string;
+  staffId: string;
+  weekday: number;
+  startTime: string;
+  endTime: string;
+}
+
+interface StaffDetail {
+  id: string;
+  facilityId: string;
+  userId: string | null;
+  name: string;
+  position: 'GROOMER' | 'VETERINARIAN';
+  email: string | null;
+  phone: string | null;
+  services: { id: string; name: string; type: string }[];
+  shifts: StaffShift[];
+}
+
+interface FacilityStaffData {
+  facilityId: string;
+  staff: StaffDetail[];
+  services: FacilityServiceOption[];
+}
+
+const POSITION_LABEL: Record<string, string> = {
+  GROOMER: 'Nhân viên chải chuốt (Groomer)',
+  VETERINARIAN: 'Bác sĩ thú y (Veterinarian)',
+};
+
+const EMPTY_STAFF_FORM = {
+  name: '',
+  email: '',
+  phone: '',
+  position: 'GROOMER' as 'GROOMER' | 'VETERINARIAN',
+  serviceIds: [] as string[],
+};
+
+const DEFAULT_SHIFT_FORM = { weekday: '1', startTime: '08:00', endTime: '12:00' };
+
+function normalizeStaffFields(err: ApiError): Record<string, string> {
+  const normalized: Record<string, string> = {};
+  for (const [key, value] of Object.entries(err.fields)) {
+    if (key === 'serviceIds' || key.startsWith('serviceIds.')) {
+      if (!normalized.serviceIds) normalized.serviceIds = value;
+    } else {
+      normalized[key] = value;
+    }
+  }
+  if (err.code === 'EMAIL_TAKEN') {
+    normalized.email = err.message;
+  }
+  return normalized;
+}
+
+/** UC14 - owner: Trường. Manage staff members, weekly shifts and staff accounts. */
 export function FacilityStaffPage() {
-  return <ComingSoon useCase="UC14" title="Nhân viên và ca làm việc" />;
+  const [facilities, setFacilities] = useState<OwnerFacility[] | null>(null);
+  const [loadingFacilities, setLoadingFacilities] = useState(true);
+  const [facilitiesError, setFacilitiesError] = useState<unknown>(null);
+
+  const [facilityId, setFacilityId] = useState('');
+  const [facilityData, setFacilityData] = useState<FacilityStaffData | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<unknown>(null);
+  const [reloadWarning, setReloadWarning] = useState('');
+
+  const [error, setError] = useState<unknown>(null);
+  const [cardError, setCardError] = useState<{ staffId: string; error: unknown } | null>(null);
+  const [message, setMessage] = useState('');
+
+  const [showAddStaff, setShowAddStaff] = useState(false);
+  const [staffForm, setStaffForm] = useState(EMPTY_STAFF_FORM);
+  const [staffFields, setStaffFields] = useState<Record<string, string>>({});
+  const [savingStaff, setSavingStaff] = useState(false);
+
+  const [shiftStaffId, setShiftStaffId] = useState<string | null>(null);
+  const [shiftForm, setShiftForm] = useState(DEFAULT_SHIFT_FORM);
+  const [shiftFields, setShiftFields] = useState<Record<string, string>>({});
+  const [savingShift, setSavingShift] = useState(false);
+
+  const [confirmDeleteStaffId, setConfirmDeleteStaffId] = useState<string | null>(null);
+  const [deletingStaffId, setDeletingStaffId] = useState<string | null>(null);
+  const [deletingShiftId, setDeletingShiftId] = useState<string | null>(null);
+
+  const mountedRef = useRef(true);
+  const selectedFacilityRef = useRef('');
+  const facilitiesSeqRef = useRef(0);
+  const loadSeqRef = useRef(0);
+  const mutatingRef = useRef(false);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  async function loadFacilities() {
+    const seq = ++facilitiesSeqRef.current;
+    setLoadingFacilities(true);
+    setFacilitiesError(null);
+    try {
+      const list = await get<OwnerFacility[]>('/facility-owner/facilities');
+      if (!mountedRef.current || seq !== facilitiesSeqRef.current) return;
+      setFacilities(list);
+      if (list.length > 0) {
+        const firstId = list[0].id;
+        selectedFacilityRef.current = firstId;
+        setFacilityId(firstId);
+      }
+    } catch (err) {
+      if (!mountedRef.current || seq !== facilitiesSeqRef.current) return;
+      setFacilitiesError(err);
+    } finally {
+      if (mountedRef.current && seq === facilitiesSeqRef.current) {
+        setLoadingFacilities(false);
+      }
+    }
+  }
+
+  useEffect(() => {
+    loadFacilities();
+  }, []);
+
+  async function loadFacilityData(targetFacilityId: string, opts?: { afterMutation?: boolean }) {
+    if (!targetFacilityId) return;
+    const afterMutation = !!opts?.afterMutation;
+    const seq = ++loadSeqRef.current;
+    if (!afterMutation) setLoading(true);
+    setLoadError(null);
+    setReloadWarning('');
+    try {
+      const [staff, options] = await Promise.all([
+        get<StaffDetail[]>(`/facility-owner/staff?facilityId=${encodeURIComponent(targetFacilityId)}`),
+        get<{ services: FacilityServiceOption[] }>(`/facility-owner/staff/options?facilityId=${encodeURIComponent(targetFacilityId)}`),
+      ]);
+      if (!mountedRef.current || seq !== loadSeqRef.current || selectedFacilityRef.current !== targetFacilityId) {
+        return;
+      }
+      setFacilityData({ facilityId: targetFacilityId, staff, services: options.services });
+    } catch (e) {
+      if (!mountedRef.current || seq !== loadSeqRef.current || selectedFacilityRef.current !== targetFacilityId) {
+        return;
+      }
+      if (afterMutation) {
+        setMessage('');
+        setReloadWarning('Thao tác đã hoàn tất nhưng không thể tải lại danh sách mới nhất. Vui lòng thử lại.');
+      } else {
+        setFacilityData(null);
+        setLoadError(e);
+      }
+    } finally {
+      if (mountedRef.current && seq === loadSeqRef.current) {
+        setLoading(false);
+      }
+    }
+  }
+
+  useEffect(() => {
+    if (facilityId) {
+      selectedFacilityRef.current = facilityId;
+      loadFacilityData(facilityId);
+    }
+  }, [facilityId]);
+
+  function handleSelectFacility(nextId: string) {
+    if (nextId === selectedFacilityRef.current) return;
+    selectedFacilityRef.current = nextId;
+    loadSeqRef.current += 1;
+    setFacilityId(nextId);
+    setFacilityData(null);
+    setLoadError(null);
+    setReloadWarning('');
+    setShowAddStaff(false);
+    setStaffForm(EMPTY_STAFF_FORM);
+    setStaffFields({});
+    setShiftStaffId(null);
+    setShiftForm(DEFAULT_SHIFT_FORM);
+    setShiftFields({});
+    setConfirmDeleteStaffId(null);
+    setError(null);
+    setCardError(null);
+    setMessage('');
+  }
+
+  function toggleService(sid: string) {
+    setStaffForm((prev) => ({
+      ...prev,
+      serviceIds: prev.serviceIds.includes(sid) ? prev.serviceIds.filter((x) => x !== sid) : [...prev.serviceIds, sid],
+    }));
+  }
+
+  async function handleCreateStaff(e: FormEvent) {
+    e.preventDefault();
+    const targetFacilityId = selectedFacilityRef.current;
+    if (!targetFacilityId || mutatingRef.current) return;
+    mutatingRef.current = true;
+    setSavingStaff(true);
+    setError(null);
+    setCardError(null);
+    setReloadWarning('');
+    setMessage('');
+    setStaffFields({});
+    try {
+      await post('/facility-owner/staff', {
+        facilityId: targetFacilityId,
+        name: staffForm.name,
+        email: staffForm.email,
+        phone: staffForm.phone,
+        position: staffForm.position,
+        serviceIds: staffForm.serviceIds,
+      });
+      if (!mountedRef.current || selectedFacilityRef.current !== targetFacilityId) return;
+      setMessage('Đã thêm nhân viên và gửi thông tin đăng nhập (mật khẩu tạm) qua hộp thư giả lập (/api/dev/outbox).');
+      setShowAddStaff(false);
+      setStaffForm(EMPTY_STAFF_FORM);
+      await loadFacilityData(targetFacilityId, { afterMutation: true });
+    } catch (err) {
+      if (!mountedRef.current || selectedFacilityRef.current !== targetFacilityId) return;
+      if (err instanceof ApiError) {
+        setStaffFields(normalizeStaffFields(err));
+      }
+      setError(err);
+    } finally {
+      mutatingRef.current = false;
+      if (mountedRef.current) setSavingStaff(false);
+    }
+  }
+
+  async function handleDeleteStaff(st: StaffDetail) {
+    const targetFacilityId = st.facilityId;
+    if (targetFacilityId !== selectedFacilityRef.current || mutatingRef.current) return;
+    mutatingRef.current = true;
+    setDeletingStaffId(st.id);
+    setError(null);
+    setCardError(null);
+    setReloadWarning('');
+    setMessage('');
+    try {
+      await api('DELETE', `/facility-owner/staff/${st.id}`);
+      if (!mountedRef.current || selectedFacilityRef.current !== targetFacilityId) return;
+      setConfirmDeleteStaffId(null);
+      setMessage(`Đã xóa nhân viên "${st.name}".`);
+      await loadFacilityData(targetFacilityId, { afterMutation: true });
+    } catch (err) {
+      if (!mountedRef.current || selectedFacilityRef.current !== targetFacilityId) return;
+      setConfirmDeleteStaffId(null);
+      setCardError({ staffId: st.id, error: err });
+    } finally {
+      mutatingRef.current = false;
+      if (mountedRef.current) setDeletingStaffId(null);
+    }
+  }
+
+  async function handleAddShift(e: FormEvent, st: StaffDetail) {
+    e.preventDefault();
+    const targetFacilityId = st.facilityId;
+    if (targetFacilityId !== selectedFacilityRef.current || mutatingRef.current) return;
+    mutatingRef.current = true;
+    setSavingShift(true);
+    setError(null);
+    setCardError(null);
+    setReloadWarning('');
+    setMessage('');
+    setShiftFields({});
+    try {
+      await post(`/facility-owner/staff/${st.id}/shifts`, {
+        weekday: Number(shiftForm.weekday),
+        startTime: shiftForm.startTime,
+        endTime: shiftForm.endTime,
+      });
+      if (!mountedRef.current || selectedFacilityRef.current !== targetFacilityId) return;
+      setMessage('Đã thêm ca làm việc hằng tuần.');
+      setShiftStaffId(null);
+      await loadFacilityData(targetFacilityId, { afterMutation: true });
+    } catch (err) {
+      if (!mountedRef.current || selectedFacilityRef.current !== targetFacilityId) return;
+      if (err instanceof ApiError) {
+        setShiftFields({ ...err.fields, ...(err.code === 'SHIFT_OVERLAP' ? { startTime: 'Trùng với ca làm hiện có.' } : {}) });
+      }
+      setCardError({ staffId: st.id, error: err });
+    } finally {
+      mutatingRef.current = false;
+      if (mountedRef.current) setSavingShift(false);
+    }
+  }
+
+  async function handleDeleteShift(st: StaffDetail, shift: StaffShift) {
+    const targetFacilityId = st.facilityId;
+    if (targetFacilityId !== selectedFacilityRef.current || mutatingRef.current) return;
+    mutatingRef.current = true;
+    setDeletingShiftId(shift.id);
+    setError(null);
+    setCardError(null);
+    setReloadWarning('');
+    setMessage('');
+    try {
+      await api('DELETE', `/facility-owner/shifts/${shift.id}`);
+      if (!mountedRef.current || selectedFacilityRef.current !== targetFacilityId) return;
+      setMessage(`Đã xóa ca ${WEEKDAY[shift.weekday]} (${shift.startTime} - ${shift.endTime}).`);
+      await loadFacilityData(targetFacilityId, { afterMutation: true });
+    } catch (err) {
+      if (!mountedRef.current || selectedFacilityRef.current !== targetFacilityId) return;
+      setCardError({ staffId: st.id, error: err });
+    } finally {
+      mutatingRef.current = false;
+      if (mountedRef.current) setDeletingShiftId(null);
+    }
+  }
+
+  if (!facilities) {
+    if (loadingFacilities) return <Spinner />;
+    return (
+      <>
+        <PageTitle title="Nhân viên và ca làm việc" />
+        <ErrorBox error={facilitiesError} />
+        <div className="actions">
+          <button className="btn btn-light" type="button" onClick={loadFacilities}>
+            Thử lại
+          </button>
+        </div>
+      </>
+    );
+  }
+
+  const isMutating = savingStaff || savingShift || deletingStaffId !== null || deletingShiftId !== null;
+  const activeData = facilityData && facilityData.facilityId === facilityId ? facilityData : null;
+  const staffList = activeData ? activeData.staff : null;
+  const serviceOptions = activeData ? activeData.services : [];
+
+  return (
+    <>
+      <PageTitle title="Nhân viên và ca làm việc">
+        {facilityId && (
+          <button
+            className="btn"
+            type="button"
+            disabled={!activeData || isMutating}
+            onClick={() => {
+              setShowAddStaff((v) => !v);
+              setStaffFields({});
+              setError(null);
+              setCardError(null);
+              setMessage('');
+            }}
+          >
+            {showAddStaff ? 'Đóng biểu mẫu' : '+ Thêm nhân viên'}
+          </button>
+        )}
+      </PageTitle>
+
+      {message && <Alert kind="success">{message}</Alert>}
+      {reloadWarning && (
+        <Alert kind="warning">
+          <span>{reloadWarning}</span>{' '}
+          <button className="btn btn-light btn-small" type="button" disabled={isMutating} onClick={() => loadFacilityData(facilityId)}>
+            Thử lại
+          </button>
+        </Alert>
+      )}
+      <ErrorBox error={error} />
+
+      {facilities.length === 0 ? (
+        <div className="card">
+          <p className="muted">Bạn chưa có cơ sở nào để quản lý nhân viên.</p>
+        </div>
+      ) : (
+        <>
+          <div className="card">
+            <div className="filters">
+              <Field label="Chọn cơ sở" htmlFor="staff-facility-select">
+                <select id="staff-facility-select" value={facilityId} onChange={(e) => handleSelectFacility(e.target.value)}>
+                  {facilities.map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.name} ({FACILITY_STATUS_LABEL[f.status] ?? f.status})
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            </div>
+          </div>
+
+          {showAddStaff && activeData && (
+            <form className="card" onSubmit={handleCreateStaff} noValidate>
+              <h2>Thêm nhân viên mới</h2>
+              <p className="muted">Hệ thống sẽ tự động tạo tài khoản nhân viên (vai trò STAFF) với mật khẩu tạm và gửi qua hộp thư giả lập.</p>
+              <div className="grid-2">
+                <Field label="Họ và tên" htmlFor="staff-name" error={staffFields.name}>
+                  <input
+                    id="staff-name"
+                    type="text"
+                    value={staffForm.name}
+                    aria-invalid={!!staffFields.name}
+                    aria-describedby={staffFields.name ? 'staff-name-error' : undefined}
+                    onChange={(e) => setStaffForm({ ...staffForm, name: e.target.value })}
+                    placeholder="Ví dụ: Nguyễn Minh Tuấn"
+                  />
+                </Field>
+                <Field label="Vị trí" htmlFor="staff-position" error={staffFields.position}>
+                  <select
+                    id="staff-position"
+                    value={staffForm.position}
+                    aria-invalid={!!staffFields.position}
+                    aria-describedby={staffFields.position ? 'staff-position-error' : undefined}
+                    onChange={(e) => setStaffForm({ ...staffForm, position: e.target.value as 'GROOMER' | 'VETERINARIAN' })}
+                  >
+                    <option value="GROOMER">Nhân viên chải chuốt (Groomer)</option>
+                    <option value="VETERINARIAN">Bác sĩ thú y (Veterinarian)</option>
+                  </select>
+                </Field>
+              </div>
+              <div className="grid-2">
+                <Field label="E-mail tài khoản" htmlFor="staff-email" error={staffFields.email}>
+                  <input
+                    id="staff-email"
+                    type="email"
+                    value={staffForm.email}
+                    aria-invalid={!!staffFields.email}
+                    aria-describedby={staffFields.email ? 'staff-email-error' : undefined}
+                    onChange={(e) => setStaffForm({ ...staffForm, email: e.target.value })}
+                    placeholder="nhanvien@example.com"
+                  />
+                </Field>
+                <Field label="Số điện thoại" htmlFor="staff-phone" error={staffFields.phone}>
+                  <input
+                    id="staff-phone"
+                    type="tel"
+                    value={staffForm.phone}
+                    aria-invalid={!!staffFields.phone}
+                    aria-describedby={staffFields.phone ? 'staff-phone-error' : undefined}
+                    onChange={(e) => setStaffForm({ ...staffForm, phone: e.target.value })}
+                    placeholder="0901234567"
+                  />
+                </Field>
+              </div>
+              <fieldset
+                aria-invalid={!!staffFields.serviceIds || undefined}
+                aria-describedby={staffFields.serviceIds ? 'staff-services-error' : undefined}
+              >
+                <legend>Dịch vụ nhân viên đảm nhận</legend>
+                {serviceOptions.length === 0 ? (
+                  <p className="muted">Cơ sở chưa có dịch vụ nào.</p>
+                ) : (
+                  serviceOptions.map((sv) => (
+                    <label className="radio" key={sv.id}>
+                      <input
+                        type="checkbox"
+                        checked={staffForm.serviceIds.includes(sv.id)}
+                        onChange={() => toggleService(sv.id)}
+                      />
+                      <span>
+                        {sv.name} ({TYPE_LABEL[sv.type] ?? sv.type}){!sv.active ? ' - Đã tắt' : ''}
+                      </span>
+                    </label>
+                  ))
+                )}
+                {staffFields.serviceIds && (
+                  <small className="error-text" id="staff-services-error">
+                    {staffFields.serviceIds}
+                  </small>
+                )}
+              </fieldset>
+              <div className="actions">
+                <button className="btn" type="submit" disabled={isMutating}>
+                  {savingStaff ? 'Đang tạo...' : 'Tạo nhân viên & tài khoản'}
+                </button>
+                <button
+                  className="btn btn-light"
+                  type="button"
+                  disabled={isMutating}
+                  onClick={() => {
+                    setShowAddStaff(false);
+                    setStaffFields({});
+                    setError(null);
+                    setCardError(null);
+                  }}
+                >
+                  Hủy
+                </button>
+              </div>
+            </form>
+          )}
+
+          {loading ? (
+            <Spinner />
+          ) : loadError ? (
+            <div className="card">
+              <ErrorBox error={loadError} />
+              <div className="actions">
+                <button className="btn btn-light" type="button" onClick={() => loadFacilityData(facilityId)}>
+                  Thử lại
+                </button>
+              </div>
+            </div>
+          ) : !staffList ? (
+            <Spinner />
+          ) : staffList.length === 0 ? (
+            <div className="card">
+              <p className="muted">Cơ sở này chưa có nhân viên nào.</p>
+            </div>
+          ) : (
+            staffList.map((st) => (
+              <article className="card" key={st.id} data-testid="staff-card">
+                <div className="row between">
+                  <div>
+                    <h3>{st.name}</h3>
+                    <p className="muted">
+                      {POSITION_LABEL[st.position] ?? st.position}
+                      {st.email ? ` · ${st.email}` : ''}
+                      {st.phone ? ` · ${st.phone}` : ''}
+                    </p>
+                  </div>
+                  <div className="actions" style={{ marginTop: 0 }}>
+                    <button
+                      className="btn btn-light btn-small"
+                      type="button"
+                      disabled={isMutating}
+                      onClick={() => {
+                        const opening = shiftStaffId !== st.id;
+                        setShiftStaffId(opening ? st.id : null);
+                        setShiftForm(DEFAULT_SHIFT_FORM);
+                        setShiftFields({});
+                        setError(null);
+                        setCardError(null);
+                        if (opening) {
+                          setMessage('');
+                        }
+                      }}
+                    >
+                      + Thêm ca làm
+                    </button>
+                    {confirmDeleteStaffId === st.id ? (
+                      <>
+                        <button
+                          className="btn btn-danger btn-small"
+                          type="button"
+                          disabled={isMutating}
+                          onClick={() => handleDeleteStaff(st)}
+                        >
+                          {deletingStaffId === st.id ? 'Đang xóa...' : 'Xác nhận xóa'}
+                        </button>
+                        <button
+                          className="btn btn-light btn-small"
+                          type="button"
+                          disabled={isMutating}
+                          onClick={() => setConfirmDeleteStaffId(null)}
+                        >
+                          Không
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        className="btn btn-light btn-small"
+                        type="button"
+                        disabled={isMutating}
+                        onClick={() => {
+                          setConfirmDeleteStaffId(st.id);
+                          setCardError(null);
+                        }}
+                      >
+                        Xóa nhân viên
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {cardError?.staffId === st.id && <ErrorBox error={cardError.error} />}
+
+                <p>
+                  <strong>Dịch vụ:</strong>{' '}
+                  {st.services.length === 0 ? (
+                    <span className="muted">Chưa gán dịch vụ</span>
+                  ) : (
+                    st.services.map((sv) => (
+                      <span className="chip" key={sv.id}>
+                        {sv.name}
+                      </span>
+                    ))
+                  )}
+                </p>
+
+                {shiftStaffId === st.id && (
+                  <form className="inline-form" onSubmit={(e) => handleAddShift(e, st)} noValidate style={{ marginBottom: '0.75rem', alignItems: 'flex-start' }}>
+                    <Field label="Thứ trong tuần" htmlFor={`weekday-${st.id}`} error={shiftFields.weekday}>
+                      <select
+                        id={`weekday-${st.id}`}
+                        value={shiftForm.weekday}
+                        aria-invalid={!!shiftFields.weekday}
+                        aria-describedby={shiftFields.weekday ? `weekday-${st.id}-error` : undefined}
+                        onChange={(e) => setShiftForm({ ...shiftForm, weekday: e.target.value })}
+                      >
+                        {WEEKDAY.map((label, idx) => (
+                          <option key={idx} value={String(idx)}>
+                            {label}
+                          </option>
+                        ))}
+                      </select>
+                    </Field>
+                    <Field label="Giờ bắt đầu" htmlFor={`start-${st.id}`} error={shiftFields.startTime}>
+                      <input
+                        id={`start-${st.id}`}
+                        type="time"
+                        value={shiftForm.startTime}
+                        aria-invalid={!!shiftFields.startTime}
+                        aria-describedby={shiftFields.startTime ? `start-${st.id}-error` : undefined}
+                        onChange={(e) => setShiftForm({ ...shiftForm, startTime: e.target.value })}
+                      />
+                    </Field>
+                    <Field label="Giờ kết thúc" htmlFor={`end-${st.id}`} error={shiftFields.endTime}>
+                      <input
+                        id={`end-${st.id}`}
+                        type="time"
+                        value={shiftForm.endTime}
+                        aria-invalid={!!shiftFields.endTime}
+                        aria-describedby={shiftFields.endTime ? `end-${st.id}-error` : undefined}
+                        onChange={(e) => setShiftForm({ ...shiftForm, endTime: e.target.value })}
+                      />
+                    </Field>
+                    <div className="actions" style={{ marginTop: '1.75rem' }}>
+                      <button className="btn btn-small" type="submit" disabled={isMutating}>
+                        {savingShift ? 'Đang lưu...' : 'Lưu ca'}
+                      </button>
+                      <button
+                        className="btn btn-light btn-small"
+                        type="button"
+                        disabled={isMutating}
+                        onClick={() => {
+                          setShiftStaffId(null);
+                          setShiftFields({});
+                          setError(null);
+                          setCardError(null);
+                        }}
+                      >
+                        Hủy
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                <div>
+                  <strong>Ca làm hằng tuần:</strong>
+                  {st.shifts.length === 0 ? (
+                    <p className="muted">Chưa có ca làm nào.</p>
+                  ) : (
+                    <table className="table">
+                      <thead>
+                        <tr>
+                          <th>Thứ</th>
+                          <th>Khung giờ</th>
+                          <th>Thao tác</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {st.shifts.map((sh) => (
+                          <tr key={sh.id} data-testid="shift-row">
+                            <td>{WEEKDAY[sh.weekday] ?? sh.weekday}</td>
+                            <td>
+                              {sh.startTime} - {sh.endTime}
+                            </td>
+                            <td>
+                              <button
+                                className="btn btn-light btn-small"
+                                type="button"
+                                disabled={isMutating}
+                                onClick={() => handleDeleteShift(st, sh)}
+                              >
+                                {deletingShiftId === sh.id ? 'Đang xóa...' : 'Xóa ca'}
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                </div>
+              </article>
+            ))
+          )}
+        </>
+      )}
+    </>
+  );
 }
