@@ -26,9 +26,15 @@ const mapService = (r: any): Service => ({
   active: !!r.active,
 });
 
+const normalizeServiceName = (name: string): string => name.normalize('NFC').trim().toLocaleLowerCase('vi-VN');
+
 /** Repository for facility owner management operations (UC13 services). */
 export class FacilityManagementRepository {
   constructor(private readonly db: Db) {}
+
+  inTransaction<T>(fn: () => T): T {
+    return this.db.transaction(fn).immediate();
+  }
 
   findFacilityById(id: string): Facility | undefined {
     const r = this.db.prepare('SELECT * FROM facilities WHERE id = ?').get(id);
@@ -64,11 +70,10 @@ export class FacilityManagementRepository {
   }
 
   findServiceByName(facilityId: string, name: string, excludeId?: string): Service | undefined {
-    const sql = excludeId
-      ? 'SELECT * FROM services WHERE facility_id = ? AND LOWER(TRIM(name)) = LOWER(TRIM(?)) AND id <> ?'
-      : 'SELECT * FROM services WHERE facility_id = ? AND LOWER(TRIM(name)) = LOWER(TRIM(?))';
-    const r = excludeId ? this.db.prepare(sql).get(facilityId, name, excludeId) : this.db.prepare(sql).get(facilityId, name);
-    return r ? mapService(r) : undefined;
+    const target = normalizeServiceName(name);
+    return this.findServicesByFacility(facilityId).find(
+      (s) => s.id !== excludeId && normalizeServiceName(s.name) === target,
+    );
   }
 
   insertService(s: Service): void {

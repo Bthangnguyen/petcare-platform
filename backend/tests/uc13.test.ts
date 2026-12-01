@@ -224,6 +224,76 @@ test('UC13 A3 rejects invalid service data with per-field errors', async () => {
   });
   assert.equal(invalidBoarding.status, 400);
   assert.ok(invalidBoarding.body.error.fields.capacity);
+
+  // Empty name and empty/null price return Vietnamese per-field errors together
+  const emptyFields = await lan.call('POST', '/api/facility-owner/services', {
+    facilityId: spa.id,
+    name: '   ',
+    type: 'GROOMING',
+    durationMinutes: 60,
+    price: null,
+  });
+  assert.equal(emptyFields.status, 400);
+  assert.equal(emptyFields.body.error.fields.name, 'Vui lòng nhập tên dịch vụ.');
+  assert.equal(emptyFields.body.error.fields.price, 'Giá dịch vụ phải là số nguyên lớn hơn 0.');
+});
+
+test('UC13 rejects editing or deactivating a service when facilityId does not match the service facility', async () => {
+  const lan = new Client();
+  await lan.login('lan.fo@example.com');
+  const facilitiesRes = await lan.call('GET', '/api/facility-owner/facilities');
+  const spa = facilitiesRes.body.data.find((f: any) => f.name === 'Happy Paws Pet Spa');
+  const bubble = facilitiesRes.body.data.find((f: any) => f.name === 'Bubble Pet Grooming');
+  assert.ok(spa && bubble);
+
+  const spaServices = await lan.call('GET', `/api/facility-owner/services?facilityId=${spa.id}`);
+  const bubbleServices = await lan.call('GET', `/api/facility-owner/services?facilityId=${bubble.id}`);
+  assert.ok(spaServices.body.data.every((s: any) => s.facilityId === spa.id));
+  assert.ok(bubbleServices.body.data.every((s: any) => s.facilityId === bubble.id));
+
+  const spaService = spaServices.body.data.find((s: any) => s.active === true);
+  assert.ok(spaService);
+
+  // Mismatched facilityId on PUT must fail and leave service unchanged
+  const badUpdate = await lan.call('PUT', `/api/facility-owner/services/${spaService.id}`, {
+    facilityId: bubble.id,
+    name: 'Đổi tên nhầm cơ sở',
+    type: spaService.type,
+    durationMinutes: spaService.durationMinutes,
+    price: 999000,
+    description: spaService.description,
+  });
+  assert.equal(badUpdate.status, 400);
+
+  // Mismatched facilityId on deactivate must fail and keep service active
+  const badDeactivate = await lan.call('POST', `/api/facility-owner/services/${spaService.id}/deactivate`, {
+    facilityId: bubble.id,
+  });
+  assert.equal(badDeactivate.status, 400);
+
+  const spaAfter = await lan.call('GET', `/api/facility-owner/services?facilityId=${spa.id}`);
+  const unchanged = spaAfter.body.data.find((s: any) => s.id === spaService.id);
+  assert.equal(unchanged.name, spaService.name);
+  assert.equal(unchanged.price, spaService.price);
+  assert.equal(unchanged.active, true);
+
+  // Matching facilityId succeeds
+  const okUpdate = await lan.call('PUT', `/api/facility-owner/services/${spaService.id}`, {
+    facilityId: spa.id,
+    name: spaService.name,
+    type: spaService.type,
+    durationMinutes: spaService.durationMinutes,
+    price: spaService.price + 10000,
+    description: spaService.description,
+  });
+  assert.equal(okUpdate.status, 200);
+  assert.equal(okUpdate.body.data.price, spaService.price + 10000);
+
+  const okDeactivate = await lan.call('POST', `/api/facility-owner/services/${spaService.id}/deactivate`, {
+    facilityId: spa.id,
+  });
+  assert.equal(okDeactivate.status, 200);
+  assert.equal(okDeactivate.body.data.active, false);
 });
 
 test('UC13 prevents another facility owner from viewing or modifying services of a facility they do not own', async () => {
@@ -262,4 +332,120 @@ test('UC13 prevents another facility owner from viewing or modifying services of
     403,
   );
   assert.equal((await hung.call('POST', `/api/facility-owner/services/${spaService.id}/deactivate`)).status, 403);
+});
+
+test('UC13-B1 rejects Vietnamese uppercase and NFD duplicate service names in the same facility', async () => {
+  const lan = new Client();
+  await lan.login('lan.fo@example.com');
+  const facilitiesRes = await lan.call('GET', '/api/facility-owner/facilities');
+  const spa = facilitiesRes.body.data.find((f: any) => f.name === 'Happy Paws Pet Spa');
+
+  const upperDup = await lan.call('POST', '/api/facility-owner/services', {
+    facilityId: spa.id,
+    name: 'TẮM VỆ SINH',
+    type: 'GROOMING',
+    durationMinutes: 60,
+    price: 160000,
+  });
+  assert.equal(upperDup.status, 400);
+  assert.equal(upperDup.body.error.fields.name, 'Tên dịch vụ đã tồn tại trong cơ sở này.');
+
+  const nfdDup = await lan.call('POST', '/api/facility-owner/services', {
+    facilityId: spa.id,
+    name: 'Tắm vệ sinh'.normalize('NFD'),
+    type: 'GROOMING',
+    durationMinutes: 60,
+    price: 160000,
+  });
+  assert.equal(nfdDup.status, 400);
+  assert.equal(nfdDup.body.error.fields.name, 'Tên dịch vụ đã tồn tại trong cơ sở này.');
+});
+
+test('UC13-B3 and UC13-B4 reject coerced arrays, non-decimal numbers, unsafe integers and out-of-range values', async () => {
+  const lan = new Client();
+  await lan.login('lan.fo@example.com');
+  const facilitiesRes = await lan.call('GET', '/api/facility-owner/facilities');
+  const spa = facilitiesRes.body.data.find((f: any) => f.name === 'Happy Paws Pet Spa');
+
+  for (const badPayload of [
+    { name: 'Arr price', type: 'GROOMING', price: [200000], durationMinutes: 60 },
+    { name: 'Arr dur', type: 'GROOMING', price: 200000, durationMinutes: ['60'] },
+    { name: 'Hex price', type: 'GROOMING', price: '0x64', durationMinutes: 60 },
+    { name: 'Sci price', type: 'GROOMING', price: '1e5', durationMinutes: 60 },
+    { name: 'Unsafe price', type: 'GROOMING', price: 1e25, durationMinutes: 60 },
+    { name: 'Unsafe dur', type: 'GROOMING', price: 200000, durationMinutes: 1e20 },
+    { name: 'Over max dur', type: 'GROOMING', price: 200000, durationMinutes: 1441 },
+    { name: 'Over max price', type: 'GROOMING', price: 100_000_001, durationMinutes: 60 },
+    { name: 'Over max cap', type: 'BOARDING', price: 200000, capacity: 10_001 },
+  ]) {
+    const res = await lan.call('POST', '/api/facility-owner/services', {
+      facilityId: spa.id,
+      ...badPayload,
+    });
+    assert.equal(res.status, 400, `Expected 400 for ${badPayload.name}`);
+  }
+});
+
+test('UC13-B5 returns Vietnamese validation errors with zero English Zod leakage', async () => {
+  const lan = new Client();
+  await lan.login('lan.fo@example.com');
+  const facilitiesRes = await lan.call('GET', '/api/facility-owner/facilities');
+  const spa = facilitiesRes.body.data.find((f: any) => f.name === 'Happy Paws Pet Spa');
+  const spaServices = await lan.call('GET', `/api/facility-owner/services?facilityId=${spa.id}`);
+  const spaService = spaServices.body.data[0];
+
+  const responses = [
+    await lan.call('POST', '/api/facility-owner/services', { name: 'Thiếu cơ sở', type: 'GROOMING', price: 100000, durationMinutes: 30 }),
+    await lan.call('POST', '/api/facility-owner/services', { facilityId: 123, name: 'Sai kiểu', type: 'GROOMING', price: 100000, durationMinutes: 30 }),
+    await lan.call('POST', '/api/facility-owner/services', []),
+    await lan.call('PUT', `/api/facility-owner/services/${spaService.id}`, {
+      facilityId: '   ',
+      name: spaService.name,
+      type: spaService.type,
+      price: 150000,
+      durationMinutes: 60,
+    }),
+    await lan.call('POST', `/api/facility-owner/services/${spaService.id}/deactivate`, { facilityId: '   ' }),
+    await lan.call('POST', `/api/facility-owner/services/${spaService.id}/deactivate`, []),
+  ];
+
+  for (const res of responses) {
+    assert.equal(res.status, 400);
+    const serialized = JSON.stringify(res.body.error);
+    assert.ok(!/Required|Expected|String must/i.test(serialized), `Unexpected English Zod text: ${serialized}`);
+  }
+});
+
+test('UC13-B10 rejects array or blank facilityId query parameters on GET /services', async () => {
+  const lan = new Client();
+  await lan.login('lan.fo@example.com');
+
+  const dupQuery = await lan.call('GET', '/api/facility-owner/services?facilityId=a&facilityId=b');
+  assert.equal(dupQuery.status, 400);
+  assert.equal(dupQuery.body.error.fields.facilityId, 'Mã cơ sở không hợp lệ.');
+
+  const blankQuery = await lan.call('GET', '/api/facility-owner/services?facilityId=%20');
+  assert.equal(blankQuery.status, 400);
+  assert.equal(blankQuery.body.error.fields.facilityId, 'Mã cơ sở không hợp lệ.');
+});
+
+test('UC13-B11 reports overlong name/description together with price and duration errors in one 400 response', async () => {
+  const lan = new Client();
+  await lan.login('lan.fo@example.com');
+  const facilitiesRes = await lan.call('GET', '/api/facility-owner/facilities');
+  const spa = facilitiesRes.body.data.find((f: any) => f.name === 'Happy Paws Pet Spa');
+
+  const res = await lan.call('POST', '/api/facility-owner/services', {
+    facilityId: spa.id,
+    name: 'a'.repeat(121),
+    description: 'b'.repeat(501),
+    type: 'GROOMING',
+    price: 0,
+    durationMinutes: null,
+  });
+  assert.equal(res.status, 400);
+  assert.ok(res.body.error.fields.name);
+  assert.ok(res.body.error.fields.description);
+  assert.ok(res.body.error.fields.price);
+  assert.ok(res.body.error.fields.durationMinutes);
 });

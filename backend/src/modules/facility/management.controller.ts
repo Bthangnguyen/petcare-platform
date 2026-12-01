@@ -1,8 +1,9 @@
 import { Router } from 'express';
 import { handler, notImplemented, send, validate } from '../../common/api';
 import type { AppDeps } from '../../common/deps';
+import { badRequest } from '../../common/errors';
 import { FacilityManagementRepository } from './management.repository';
-import { FacilityManagementService, createServiceSchema, updateServiceSchema } from './management.service';
+import { FacilityManagementService, createServiceSchema, deactivateServiceSchema, updateServiceSchema } from './management.service';
 
 /**
  * UC13, UC14 - owner: Trường.
@@ -18,7 +19,13 @@ export function facilityManagementRouter(deps: AppDeps): Router {
   r.get(
     '/services',
     handler((req, res) => {
-      const facilityId = typeof req.query.facilityId === 'string' && req.query.facilityId.trim() ? req.query.facilityId.trim() : undefined;
+      let facilityId: string | undefined;
+      if (req.query.facilityId !== undefined) {
+        if (typeof req.query.facilityId !== 'string' || !req.query.facilityId.trim()) {
+          throw badRequest('Mã cơ sở không hợp lệ.', { facilityId: 'Mã cơ sở không hợp lệ.' });
+        }
+        facilityId = req.query.facilityId.trim();
+      }
       send(req, res, service.listServices(req.ctx!.actorId, facilityId));
     }),
   );
@@ -41,7 +48,10 @@ export function facilityManagementRouter(deps: AppDeps): Router {
 
   r.post(
     '/services/:id/deactivate',
-    handler((req, res) => send(req, res, service.deactivateService(req.ctx!.actorId, req.params.id ?? ''))),
+    handler((req, res) => {
+      const input = validate(deactivateServiceSchema, req.body ?? {});
+      send(req, res, service.deactivateService(req.ctx!.actorId, req.params.id ?? '', input.facilityId));
+    }),
   );
 
   r.use(notImplemented('UC14'));
