@@ -115,6 +115,38 @@ test('UC20 hides banned words, excludes them from averages, and allows a clean e
   assert.equal((await create(owner)).body.error.code, 'REVIEW_EXISTS');
 });
 
+test('UC20 publishes ordinary Vietnamese words without confusing their accents with profanity', async () => {
+  const owner = await new Client().login();
+  const first = await create(owner, { comment: 'Dịch vụ đầy đủ.' });
+  assert.equal(first.status, 201);
+  assert.equal(first.body.data.status, 'PUBLISHED');
+  const path = `/api/reviews/${first.body.data.id}`;
+  for (const comment of ['Dù cuối tuần hơi đông.', 'Bé nhà mình hơi dữ.', 'Đúng như dự kiến.',
+    'Nhân viên giúp bé đeo vòng cổ.', 'Dịch vụ ĐẦY ĐỦ, DÙ đông vẫn tốt.',
+    'Dịch vụ đầy đủ, dù bé dữ vẫn được đeo vòng cổ.'.normalize('NFD')]) {
+    const result = await owner.call('PUT', path, { rating: 5, comment });
+    assert.equal(result.status, 200);
+    assert.equal(result.body.data.status, 'PUBLISHED', comment);
+    const publicView = (await new Client().call('GET', `/api/reviews/facility/${completed.facility_id}`)).body.data;
+    assert.equal(publicView.count, 1, comment);
+    assert.equal(publicView.average, 5, comment);
+  }
+});
+
+test('UC20 still hides accented profanity, Unicode decompositions and ASCII profanity as whole words', async () => {
+  const owner = await new Client().login();
+  const first = await create(owner, { comment: 'Dịch vụ tốt.' });
+  const path = `/api/reviews/${first.body.data.id}`;
+  for (const comment of ['ĐỊT!', 'đụ.', '(ĐÉO)', 'ĐÉO'.normalize('NFD'), 'VCL!', 'vl', 'FuCk', 'SHIT', 'fúck']) {
+    const result = await owner.call('PUT', path, { rating: 1, comment });
+    assert.equal(result.status, 200);
+    assert.equal(result.body.data.status, 'HIDDEN', comment);
+    const publicView = (await new Client().call('GET', `/api/reviews/facility/${completed.facility_id}`)).body.data;
+    assert.equal(publicView.count, 0, comment);
+    assert.equal(publicView.average, null, comment);
+  }
+});
+
 test('UC20 edit window uses creation time, accepts exactly seven days, and enforces ownership', async () => {
   let owner = await new Client().login();
   const created = (await create(owner)).body.data;

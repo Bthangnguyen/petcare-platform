@@ -42,7 +42,9 @@ export function MyBookingsPage() {
   if (!data) return error ? <ErrorBox error={error} /> : <Spinner />;
   const empty = data.upcoming.length === 0 && data.past.length === 0;
 
-  const row = (b: BookingView, upcoming: boolean) => (
+  const row = (b: BookingView, upcoming: boolean) => {
+    const review = reviews?.find(item => item.bookingId === b.id);
+    return (
     <article className="card booking" key={b.id} data-testid="booking-row">
       <div className="row between">
         <h3>
@@ -59,7 +61,7 @@ export function MyBookingsPage() {
       {b.cancellationReason && <p className="muted">Lý do hủy: {b.cancellationReason}</p>}
       {b.status === 'COMPLETED' && reviews !== null && (
         <Link className="btn btn-light" to={`/reviews/new?booking=${encodeURIComponent(b.id)}`}>
-          {reviews.some(review => review.bookingId === b.id) ? 'Xem / sửa đánh giá' : 'Viết đánh giá'}
+          {review ? (review.canEdit ? 'Xem / sửa đánh giá' : 'Xem đánh giá') : 'Viết đánh giá'}
         </Link>
       )}
       {upcoming && b.status === 'CONFIRMED' && (
@@ -82,7 +84,8 @@ export function MyBookingsPage() {
         </div>
       )}
     </article>
-  );
+    );
+  };
 
   return (
     <>

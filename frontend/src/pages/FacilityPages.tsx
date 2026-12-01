@@ -8,6 +8,7 @@ import { FacilityReviews } from './ReviewPages';
 
 const AREAS = ['Quận 1', 'Quận 3', 'Bình Thạnh', 'Thủ Đức'];
 const EMPTY_FILTERS = { q: '', area: '', type: '', minPrice: '', maxPrice: '', sort: 'name' };
+type RatedFacilityDetail = FacilityDetail & { ratingCount: number };
 
 /** UC06 Search facilities: keyword, area, service type, price range filter and sorting; no login is needed. */
 export function FacilitiesPage() {
@@ -148,7 +149,7 @@ export function FacilityDetailPage() {
   const { id = '' } = useParams();
   const [params] = useSearchParams();
   const { user } = useAuth();
-  const [detail, setDetail] = useState<FacilityDetail | null>(null);
+  const [detail, setDetail] = useState<RatedFacilityDetail | null>(null);
   const [pets, setPets] = useState<Pet[] | null>(null);
   const [serviceId, setServiceId] = useState(params.get('service') ?? '');
   const [petId, setPetId] = useState('');
@@ -165,7 +166,7 @@ export function FacilityDetailPage() {
   const restoreWantedTime = useRef(true);
 
   useEffect(() => {
-    get<FacilityDetail>(`/facilities/${id}`).then(setDetail).catch(setError);
+    get<RatedFacilityDetail>(`/facilities/${id}`).then(setDetail).catch(setError);
   }, [id]);
 
   const isOwner = user?.role === 'PET_OWNER';
@@ -271,7 +272,7 @@ export function FacilityDetailPage() {
           <dt>Điện thoại</dt>
           <dd>{f.phone}</dd>
           <dt>Đánh giá</dt>
-          <dd>{detail.averageRating ? `★ ${detail.averageRating}` : 'Chưa có đánh giá'}</dd>
+          <dd>{detail.averageRating !== null ? `★ ${detail.averageRating.toFixed(1)} · ${detail.ratingCount} đánh giá` : 'Chưa có đánh giá'}</dd>
         </dl>
       </section>
 

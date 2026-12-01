@@ -16,12 +16,14 @@ export const createReviewSchema = reviewContentSchema.extend({
 });
 type Content = z.infer<typeof reviewContentSchema>;
 export const REVIEW_EDIT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
-// Configurable moderation vocabulary; matching ignores case and Vietnamese accents.
+// Preserve Vietnamese accents to distinguish profanity from ordinary words such as đủ, dù and đeo.
 export const REVIEW_BANNED_TERMS = ['địt', 'đụ', 'đéo', 'vcl', 'vl', 'fuck', 'shit'];
-const normalize = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
+const normalize = (value: string) => value.normalize('NFC').toLowerCase();
 const banned = new Set(REVIEW_BANNED_TERMS.map(normalize));
+const asciiBanned = new Set([...banned].filter(term => /^[a-z0-9]+$/.test(term)));
+const withoutAccents = (word: string) => word.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 const statusOf = (comment: string): Review['status'] =>
-  normalize(comment).split(/[^a-z0-9]+/).some(word => banned.has(word)) ? 'HIDDEN' : 'PUBLISHED';
+  normalize(comment).split(/[^\p{L}\p{N}]+/u).some(word => banned.has(word) || asciiBanned.has(withoutAccents(word))) ? 'HIDDEN' : 'PUBLISHED';
 
 export class ReviewRatingService implements RatingReader {
   constructor(protected readonly repo: ReviewRepository) {}
