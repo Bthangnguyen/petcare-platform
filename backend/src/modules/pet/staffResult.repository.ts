@@ -33,6 +33,22 @@ export class StaffResultRepository {
       ORDER BY service_date DESC, created_at DESC, id DESC`).all(petId) as StaffResult[];
   }
 
+  firstSubmittedAt(result: StaffResult): string {
+    if (result.version === 1) return result.updatedAt;
+    const first = this.db.prepare('SELECT saved_at FROM health_record_versions WHERE record_id = ? AND version = 1')
+      .get(result.id) as { saved_at: string } | undefined;
+    if (!first) throw new Error('Missing initial result version');
+    return first.saved_at;
+  }
+
+  archiveVersion(result: StaffResult): void {
+    this.db.prepare(`INSERT INTO health_record_versions
+      (id, record_id, version, findings, notes, recommendations, saved_by, saved_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(`${result.id}:${result.version}`, result.id, result.version, result.findings,
+        result.notes, result.recommendations, result.staffId, result.updatedAt);
+  }
+
   save(result: StaffResult): void {
     this.db.prepare(`INSERT INTO health_records (id, pet_id, booking_id, facility_id, staff_id, service_name,
       service_date, findings, notes, recommendations, status, version, created_at, updated_at)

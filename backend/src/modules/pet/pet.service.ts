@@ -133,7 +133,7 @@ export class PetProfileService {
     return record;
   }
 
-  addVaccinationRecord(ownerId: string, petId: string, input: z.infer<typeof vaccinationSchema>): VaccinationRecord {
+  addVaccinationRecord(ownerId: string, petId: string, input: z.infer<typeof vaccinationSchema>, source: VaccinationRecord['source'] = 'MANUAL'): VaccinationRecord {
     const pet = this.ownedPet(ownerId, petId);
     const fields: Record<string, string> = {};
     if (input.injectionDate > this.today()) fields.injectionDate = 'Ngày tiêm không được ở tương lai.';
@@ -145,7 +145,7 @@ export class PetProfileService {
       vaccineName: input.vaccineName,
       injectionDate: input.injectionDate,
       revaccinationDate: input.revaccinationDate ?? null,
-      source: 'MANUAL',
+      source,
     };
     this.pets.insertVaccination(record);
     return record;

@@ -4,9 +4,11 @@ import { test } from 'node:test';
 import { createApp } from '../src/app';
 import { openDatabase } from '../src/db/database';
 import { DEMO_PASSWORD, seedDemoData } from '../src/db/seed';
+import { NoopReminders } from '../src/modules/reminder/reminder.port';
 
-test('UC16 staff can draft and submit a result, and only the owner sees it in UC04', async () => {
-  const now = new Date('2026-12-01T08:00:00+07:00');
+test('UC16 validates and submits health data, hides drafts and retains corrections in UC04', async (t) => {
+  let now = new Date('2026-12-01T08:00:00+07:00');
+  const reminder = t.mock.method(NoopReminders.prototype, 'createReminder');
   const db = openDatabase(':memory:');
   seedDemoData(db, now);
   const server = createApp(db, { now: () => now }).listen(0, '127.0.0.1');
@@ -27,9 +29,9 @@ test('UC16 staff can draft and submit a result, and only the owner sees it in UC
       assert.ok(result.cookie);
       return result.cookie;
     }
-    const staff = await login('hang.staff@example.com');
+    let staff = await login('hang.staff@example.com');
     const unrelatedStaff = await login('hung.vet@example.com');
-    const owner = await login('an.owner@example.com');
+    let owner = await login('an.owner@example.com');
     const unrelatedOwner = await login('binh.owner@example.com');
     const path = '/staff/bookings/uc16-demo-booking';
     const bookings = await call('/staff/bookings', staff);
@@ -47,12 +49,52 @@ test('UC16 staff can draft and submit a result, and only the owner sees it in UC
     assert.equal((await call(`${path}/result`, staff, { ...result, saveDraft: true })).body.data.status, 'DRAFT');
     assert.deepEqual((await call(history, owner)).body.data, []);
     assert.equal((await call(path, staff)).body.data.booking.status, 'CHECKED_IN');
-    assert.equal((await call(`${path}/result`, staff, result)).body.data.status, 'SUBMITTED');
+    now = new Date(now.getTime() + 25 * 3_600_000); // The correction window starts at submission, not draft creation.
+    staff = await login('hang.staff@example.com');
+    owner = await login('an.owner@example.com');
+    const vaccine = { name: 'Vắc-xin thử', date: '2026-12-01' };
+    const unconfirmed = await call(`${path}/result`, staff, { ...result, weightKg: 15, vaccine });
+    assert.equal(unconfirmed.status, 400);
+    assert.ok(unconfirmed.body.error.fields.confirmWeight);
+    assert.ok(unconfirmed.body.error.fields.confirmNoDueDate);
+    assert.equal((await call(path, staff)).body.data.booking.status, 'CHECKED_IN');
+    assert.deepEqual((await call(history, owner)).body.data, []);
+    assert.equal(reminder.mock.callCount(), 0);
+
+    const submitted = await call(`${path}/result`, staff, {
+      ...result, weightKg: 15, confirmWeight: true, vaccine: { ...vaccine, nextDueDate: '2027-12-01' },
+    });
+    assert.equal(submitted.status, 200);
+    assert.equal(submitted.body.data.status, 'SUBMITTED');
     assert.equal((await call(path, staff)).body.data.booking.status, 'COMPLETED');
     assert.equal((await call(history, owner)).body.data[0].findings, result.findings);
+    const health = (await call(`/pets/${detail.body.data.pet.pet.id}`, owner)).body.data;
+    assert.equal(health.weights.at(-1).weightKg, 15);
+    assert.ok(health.vaccinations.some((row: { vaccineName: string; source: string }) =>
+      row.vaccineName === vaccine.name && row.source === 'SERVICE_RESULT'));
+    assert.equal(reminder.mock.callCount(), 1);
+    assert.deepEqual(reminder.mock.calls[0]?.arguments[0], {
+      petId: detail.body.data.pet.pet.id, ownerId: detail.body.data.booking.ownerId,
+      careType: 'VACCINATION', dueDate: '2027-12-01', title: 'Tiêm nhắc Vắc-xin thử', source: 'SERVICE_RESULT',
+    });
     const notifications = (await call('/notifications', owner)).body.data.items;
     assert.equal(notifications.filter((notice: { type: string }) => notice.type === 'RESULT_ADDED').length, 1);
     assert.equal((await call(`${path}/result`, staff, result)).status, 409);
+
+    now = new Date(now.getTime() + 23 * 3_600_000);
+    staff = await login('hang.staff@example.com');
+    owner = await login('an.owner@example.com');
+    const correction = { ...result, findings: 'Kết quả đã chỉnh sửa', expectedVersion: 1 };
+    assert.equal((await call(path, staff)).body.data.canCorrect, true);
+    assert.equal((await call(`${path}/result`, staff, correction)).body.data.version, 2);
+    assert.equal((await call(`${path}/result`, staff, correction)).body.error.code, 'RESULT_VERSION_CHANGED');
+    assert.equal((await call(history, owner)).body.data[0].findings, correction.findings);
+    assert.deepEqual(db.prepare('SELECT findings, version FROM health_record_versions').all(), [{ findings: result.findings, version: 1 }]);
+    assert.equal(reminder.mock.callCount(), 1);
+    now = new Date(now.getTime() + 2 * 3_600_000);
+    staff = await login('hang.staff@example.com');
+    assert.equal((await call(path, staff)).body.data.canCorrect, false);
+    assert.equal((await call(`${path}/result`, staff, { ...correction, expectedVersion: 2 })).body.error.code, 'CORRECTION_EXPIRED');
   } finally {
     await new Promise<void>((resolve, reject) => server.close((err) => err ? reject(err) : resolve()));
     db.close();

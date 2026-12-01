@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { get, post, type BookingView } from '../api';
+import { ApiError, get, post, type BookingView } from '../api';
 import { Alert, ErrorBox, Field, PageTitle, Spinner } from '../components/ui';
 import { formatDate } from '../format';
 
@@ -12,6 +12,7 @@ export interface ServiceResult {
   notes: string;
   recommendations: string;
   status: 'DRAFT' | 'SUBMITTED';
+  version: number;
 }
 
 const canRecord = (status: string) => ['CHECKED_IN', 'IN_PROGRESS', 'COMPLETED'].includes(status);
@@ -41,6 +42,7 @@ interface StaffDetail {
   pet: { weights: { weightKg: number }[] };
   history: ServiceResult[];
   result: ServiceResult | null;
+  canCorrect: boolean;
 }
 
 export function ServiceResultPage() {
@@ -54,6 +56,14 @@ function ResultForm({ id }: { id: string }) {
   const [findings, setFindings] = useState('');
   const [notes, setNotes] = useState('');
   const [recommendations, setRecommendations] = useState('');
+  const [weight, setWeight] = useState('');
+  const [vaccineName, setVaccineName] = useState('');
+  const [vaccineDate, setVaccineDate] = useState('');
+  const [nextDueDate, setNextDueDate] = useState('');
+  const [confirmWeight, setConfirmWeight] = useState(false);
+  const [confirmNoDueDate, setConfirmNoDueDate] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [fields, setFields] = useState<Record<string, string>>({});
   const [message, setMessage] = useState('');
   const [error, setError] = useState<unknown>();
   const [saving, setSaving] = useState(false);
@@ -73,12 +83,25 @@ function ResultForm({ id }: { id: string }) {
     if (!data || saving) return;
     setSaving(true);
     setError(undefined);
+    setFields({});
     setMessage('');
     try {
-      const result = await post<ServiceResult>(`${path}/result`, { findings, notes, recommendations, saveDraft });
-      setData({ ...data, result });
-      setMessage(saveDraft ? 'Đã lưu bản nháp.' : 'Đã gửi kết quả cho chủ thú cưng.');
-    } catch (err) { setError(err); }
+      const result = await post<ServiceResult>(`${path}/result`, {
+        findings, notes, recommendations, saveDraft,
+        ...(editing ? { expectedVersion: data.result?.version } : saveDraft ? {} : {
+          ...(weight ? { weightKg: Number(weight), confirmWeight } : {}),
+          ...(vaccineName || vaccineDate || nextDueDate ? {
+            vaccine: { name: vaccineName, date: vaccineDate, nextDueDate: nextDueDate || null }, confirmNoDueDate,
+          } : {}),
+        }),
+      });
+      setData({ ...data, result, canCorrect: !saveDraft });
+      setEditing(false);
+      setMessage(saveDraft ? 'Đã lưu bản nháp.' : editing ? 'Đã cập nhật kết quả.' : 'Đã gửi kết quả cho chủ thú cưng.');
+    } catch (err) {
+      if (err instanceof ApiError) setFields(err.fields);
+      setError(err);
+    }
     finally { setSaving(false); }
   }
 
@@ -92,15 +115,46 @@ function ResultForm({ id }: { id: string }) {
       <p>Dị ứng: {data.booking.pet.allergies.join(', ') || 'Chưa ghi nhận'}</p>
       <p>Cân nặng gần nhất: {data.pet.weights.length ? `${data.pet.weights[data.pet.weights.length - 1].weightKg} kg` : 'Chưa ghi nhận'}</p>
       <ServiceHistory records={data.history} />
-      {data.result?.status === 'SUBMITTED' ? <p>Kết quả đã gửi: {data.result.findings}</p> :
+      {data.result?.status === 'SUBMITTED' && !editing ? <>
+        <p>Kết quả đã gửi: {data.result.findings}</p>
+        <p>Phiên bản {data.result.version}</p>
+        {data.canCorrect && <button type="button" className="btn" onClick={() => {
+          setFindings(data.result!.findings);
+          setNotes(data.result!.notes);
+          setRecommendations(data.result!.recommendations);
+          setEditing(true);
+          setMessage('');
+        }}>Sửa kết quả</button>}
+      </> :
         !canRecord(data.booking.status) ? <p>Lịch hẹn chưa đủ điều kiện ghi kết quả.</p> :
-        <form onSubmit={(event: FormEvent) => { event.preventDefault(); void save(false); }} aria-busy={saving}>
-          <Field label="Kết quả" htmlFor="staff-findings"><textarea id="staff-findings" value={findings} onChange={(e) => setFindings(e.target.value)} maxLength={2000} /></Field>
+        <form onSubmit={(event: FormEvent) => { event.preventDefault(); void save(false); }} aria-busy={saving} noValidate>
+          <Field label="Kết quả" htmlFor="staff-findings" error={fields.findings}><textarea id="staff-findings" value={findings} onChange={(e) => setFindings(e.target.value)} maxLength={2000} /></Field>
           <Field label="Ghi chú" htmlFor="staff-notes"><textarea id="staff-notes" value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={2000} /></Field>
           <Field label="Khuyến nghị" htmlFor="staff-recommendations"><textarea id="staff-recommendations" value={recommendations} onChange={(e) => setRecommendations(e.target.value)} maxLength={2000} /></Field>
+          {!editing && <fieldset>
+            <legend>Cân nặng và tiêm phòng (không bắt buộc)</legend>
+            <Field label="Cân nặng (kg)" htmlFor="staff-weight" error={fields.weightKg}>
+              <input id="staff-weight" type="number" min="0.01" step="any" value={weight} onChange={(e) => {
+                setWeight(e.target.value); setConfirmWeight(false);
+              }} />
+            </Field>
+            {fields.confirmWeight && <label><input type="checkbox" checked={confirmWeight} onChange={(e) => setConfirmWeight(e.target.checked)} /> {fields.confirmWeight}</label>}
+            <Field label="Tên vắc-xin" htmlFor="staff-vaccine" error={fields['vaccine.name']}>
+              <input id="staff-vaccine" value={vaccineName} onChange={(e) => { setVaccineName(e.target.value); setConfirmNoDueDate(false); }} />
+            </Field>
+            <Field label="Ngày tiêm" htmlFor="staff-vaccine-date" error={fields['vaccine.date'] ?? fields.injectionDate}>
+              <input id="staff-vaccine-date" type="date" value={vaccineDate} onChange={(e) => { setVaccineDate(e.target.value); setConfirmNoDueDate(false); }} />
+            </Field>
+            <Field label="Ngày tiêm nhắc" htmlFor="staff-due-date" error={fields['vaccine.nextDueDate'] ?? fields.revaccinationDate}>
+              <input id="staff-due-date" type="date" value={nextDueDate} onChange={(e) => { setNextDueDate(e.target.value); setConfirmNoDueDate(false); }} />
+            </Field>
+            {fields.confirmNoDueDate && <label><input type="checkbox" checked={confirmNoDueDate} onChange={(e) => setConfirmNoDueDate(e.target.checked)} /> Xác nhận không cần ngày tiêm nhắc</label>}
+            <p className="muted">Bản nháp lưu nội dung báo cáo. Cân nặng và tiêm phòng được lưu khi gửi kết quả.</p>
+          </fieldset>}
           <div className="actions">
-            <button type="button" className="btn btn-light" disabled={saving} onClick={() => void save(true)}>Lưu nháp</button>
-            <button type="submit" className="btn" disabled={saving}>Gửi kết quả</button>
+            {editing ? <button type="button" className="btn btn-light" disabled={saving} onClick={() => { setEditing(false); setError(undefined); setFields({}); }}>Hủy sửa</button>
+              : <button type="button" className="btn btn-light" disabled={saving} onClick={() => void save(true)}>Lưu nháp</button>}
+            <button type="submit" className="btn" disabled={saving}>{editing ? 'Lưu chỉnh sửa' : 'Gửi kết quả'}</button>
           </div>
         </form>}
     </section>}
