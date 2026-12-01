@@ -6,6 +6,8 @@ import { formatDate } from '../format';
 
 export interface ServiceResult {
   id: string;
+  facilityId: string;
+  facilityName?: string;
   serviceName: string;
   serviceDate: string;
   findings: string;
@@ -95,7 +97,15 @@ function ResultForm({ id }: { id: string }) {
           } : {}),
         }),
       });
-      setData({ ...data, result, canCorrect: !saveDraft });
+      setData((current) => {
+        if (!current || saveDraft) return { ...data, result, canCorrect: false };
+        const historyEntry = { ...result, facilityName: current.booking.facility.name };
+        const history = current.history.some((entry) => entry.id === result.id)
+          ? current.history.map((entry) => entry.id === result.id ? historyEntry : entry)
+          : [historyEntry, ...current.history].sort((a, b) => b.serviceDate.localeCompare(a.serviceDate));
+        return { ...current, result, history, canCorrect: true,
+          booking: { ...current.booking, status: 'COMPLETED' } };
+      });
       setEditing(false);
       setMessage(saveDraft ? 'Đã lưu bản nháp.' : editing ? 'Đã cập nhật kết quả.' : 'Đã gửi kết quả cho chủ thú cưng.');
     } catch (err) {
@@ -166,10 +176,12 @@ export function ServiceHistory({ records }: { records: ServiceResult[] }) {
     <h2>Lịch sử dịch vụ</h2>
     {records.length === 0 && <p>Chưa có kết quả dịch vụ.</p>}
     <ul className="stack">{records.map((result) => <li key={result.id}>
-      <strong>{result.serviceName} · {formatDate(result.serviceDate)}</strong>
-      <p>{result.findings}</p>
-      {result.notes && <p>Ghi chú: {result.notes}</p>}
-      {result.recommendations && <p>Khuyến nghị: {result.recommendations}</p>}
+      <details>
+        <summary>{result.serviceName} · {formatDate(result.serviceDate)}{result.facilityName ? ` · ${result.facilityName}` : ''}</summary>
+        <p>{result.findings}</p>
+        {result.notes && <p>Ghi chú: {result.notes}</p>}
+        {result.recommendations && <p>Khuyến nghị: {result.recommendations}</p>}
+      </details>
     </li>)}</ul>
   </>;
 }

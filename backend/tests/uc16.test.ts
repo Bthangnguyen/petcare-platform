@@ -66,8 +66,12 @@ test('UC16 validates and submits health data, hides drafts and retains correctio
     });
     assert.equal(submitted.status, 200);
     assert.equal(submitted.body.data.status, 'SUBMITTED');
-    assert.equal((await call(path, staff)).body.data.booking.status, 'COMPLETED');
-    assert.equal((await call(history, owner)).body.data[0].findings, result.findings);
+    const submittedDetail = (await call(path, staff)).body.data;
+    assert.equal(submittedDetail.booking.status, 'COMPLETED');
+    assert.equal(submittedDetail.history[0].facilityName, detail.body.data.booking.facility.name);
+    const ownerHistory = (await call(history, owner)).body.data;
+    assert.equal(ownerHistory[0].findings, result.findings);
+    assert.equal(ownerHistory[0].facilityId, detail.body.data.booking.facility.id);
     const health = (await call(`/pets/${detail.body.data.pet.pet.id}`, owner)).body.data;
     assert.equal(health.weights.at(-1).weightKg, 15);
     assert.ok(health.vaccinations.some((row: { vaccineName: string; source: string }) =>

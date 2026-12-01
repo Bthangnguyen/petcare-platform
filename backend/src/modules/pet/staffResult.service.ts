@@ -45,7 +45,10 @@ export class StaffResultService {
     const result = this.records.find(bookingId) ?? null;
     const canCorrect = result?.status === 'SUBMITTED' && result.staffId === booking.actorStaffId
       && this.deps.clock.now().getTime() - Date.parse(this.records.firstSubmittedAt(result)) <= correctionWindowMs;
-    return { booking, pet, history: this.records.history(pet.pet.id), result, canCorrect };
+    const history = this.records.history(pet.pet.id).map((record) => ({
+      ...record, facilityName: this.deps.catalog.getFacility(record.facilityId)?.name,
+    }));
+    return { booking, pet, history, result, canCorrect };
   }
 
   save(actorId: string, bookingId: string, input: ResultInput): StaffResult {
