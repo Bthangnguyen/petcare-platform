@@ -1,0 +1,19 @@
+# Katalon Studio generated artifacts, local caches, and personal integration files
+PetCarePlatform/Reports/
+PetCarePlatform/bin/
+PetCarePlatform/Libs/
+PetCarePlatform/.cache/
+PetCarePlatform/.classpath
+PetCarePlatform/.project
+PetCarePlatform/.gradle/
+PetCarePlatform/build/
+PetCarePlatform/temp/
+PetCarePlatform/settings/external/
+PetCarePlatform/settings/internal/com.kms.katalon.integration.*
+
+# OS / temporary / log files
+*.log
+*.bak
+*.tmp
+.DS_Store
+Thumbs.db
