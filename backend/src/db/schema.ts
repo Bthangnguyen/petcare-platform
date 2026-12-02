@@ -190,6 +190,14 @@ CREATE TABLE IF NOT EXISTS health_records (
   updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS ix_health_pet ON health_records(pet_id, service_date);
+-- UC16 draft-only health inputs, separate from the owner's published health profile.
+CREATE TABLE IF NOT EXISTS health_record_drafts (
+  record_id TEXT PRIMARY KEY REFERENCES health_records(id) ON DELETE CASCADE,
+  weight_kg REAL,
+  vaccine_name TEXT NOT NULL DEFAULT '',
+  vaccine_date TEXT NOT NULL DEFAULT '',
+  vaccine_next_due_date TEXT NOT NULL DEFAULT ''
+);
 -- Previous versions of a result that was corrected within 24 hours (UC16, alternative flow A3).
 CREATE TABLE IF NOT EXISTS health_record_versions (
   id TEXT PRIMARY KEY,
