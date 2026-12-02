@@ -10,6 +10,12 @@ PetCarePlatform/build/
 PetCarePlatform/temp/
 PetCarePlatform/settings/external/
 PetCarePlatform/settings/internal/com.kms.katalon.integration.*
+PetCarePlatform/.settings/
+PetCarePlatform/console.properties
+PetCarePlatform/settings/internal/com.katalon.cucumber.properties
+PetCarePlatform/settings/internal/com.kms.katalon.composer.*.properties
+PetCarePlatform/settings/internal/com.kms.katalon.execution.webui.properties
+PetCarePlatform/settings/internal/com.kms.katalon.execution.windows.properties
 
 # OS / temporary / log files
 *.log
