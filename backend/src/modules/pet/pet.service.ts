@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { z } from 'zod';
 import { badRequest, conflict, notFound } from '../../common/errors';
 import { Clock, isIsoDate, localDate } from '../../common/time';
+import { NoopReminders, ReminderPort } from '../reminder/reminder.port';
 import { Pet, PetRepository, VaccinationRecord, WeightRecord } from './pet.repository';
 import { QrCodeGenerator } from './qrCodeGenerator';
 
@@ -43,6 +44,7 @@ export class PetProfileService {
     private readonly pets: PetRepository,
     private readonly qr: QrCodeGenerator,
     private readonly clock: Clock,
+    private readonly reminders: ReminderPort = new NoopReminders(),
   ) {}
 
   private today(): string {
@@ -148,6 +150,18 @@ export class PetProfileService {
       source,
     };
     this.pets.insertVaccination(record);
+    if (record.revaccinationDate && source === 'MANUAL') {
+      // UC17: the re-vaccination date the owner enters (UC03) becomes a care reminder.
+      // A record from a service result (UC16) gets its reminder from staffResult.service.ts, so it is not created twice here.
+      this.reminders.createReminder({
+        petId: pet.id,
+        ownerId,
+        careType: 'VACCINATION',
+        dueDate: record.revaccinationDate,
+        title: `Tiêm nhắc: ${record.vaccineName}`,
+        source: 'MANUAL',
+      });
+    }
     return record;
   }
 
