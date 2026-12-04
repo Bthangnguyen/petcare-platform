@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { ApiError, get, post, type BookingView, type NotificationItem } from '../api';
 import { Alert, ErrorBox, PageTitle, Spinner } from '../components/ui';
 import { STATUS_LABEL, formatDate, formatMoney, today } from '../format';
+import type { MyReview } from './ReviewPages';
 
 function StatusChip({ status }: { status: string }) {
   return <span className={`chip status-${status.toLowerCase()}`}>{STATUS_LABEL[status] ?? status}</span>;
@@ -10,14 +11,18 @@ function StatusChip({ status }: { status: string }) {
 
 /** UC09 Manage my bookings: upcoming and past bookings, cancellation with confirmation. */
 export function MyBookingsPage() {
+  const location = useLocation();
+  const reviewNotice = (location.state as { reviewNotice?: { message: string; status: MyReview['status'] } } | null)?.reviewNotice;
   const [data, setData] = useState<{ upcoming: BookingView[]; past: BookingView[] } | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [message, setMessage] = useState('');
   const [confirmId, setConfirmId] = useState<string | null>(null);
+  const [reviews, setReviews] = useState<MyReview[] | null>(null);
 
   const load = () => get<{ upcoming: BookingView[]; past: BookingView[] }>('/bookings/mine').then(setData).catch(setError);
   useEffect(() => {
     load();
+    get<MyReview[]>('/reviews/mine').then(setReviews).catch(setError);
   }, []);
 
   async function cancel(b: BookingView) {
@@ -37,7 +42,9 @@ export function MyBookingsPage() {
   if (!data) return error ? <ErrorBox error={error} /> : <Spinner />;
   const empty = data.upcoming.length === 0 && data.past.length === 0;
 
-  const row = (b: BookingView, upcoming: boolean) => (
+  const row = (b: BookingView, upcoming: boolean) => {
+    const review = reviews?.find(item => item.bookingId === b.id);
+    return (
     <article className="card booking" key={b.id} data-testid="booking-row">
       <div className="row between">
         <h3>
@@ -52,6 +59,11 @@ export function MyBookingsPage() {
         {b.facility.name} · {b.facility.address} · {formatMoney(b.price)}
       </p>
       {b.cancellationReason && <p className="muted">Lý do hủy: {b.cancellationReason}</p>}
+      {b.status === 'COMPLETED' && reviews !== null && (
+        <Link className="btn btn-light" to={`/reviews/new?booking=${encodeURIComponent(b.id)}`}>
+          {review ? (review.canEdit ? 'Xem / sửa đánh giá' : 'Xem đánh giá') : 'Viết đánh giá'}
+        </Link>
+      )}
       {upcoming && b.status === 'CONFIRMED' && (
         <div className="actions">
           {confirmId === b.id ? (
@@ -72,11 +84,13 @@ export function MyBookingsPage() {
         </div>
       )}
     </article>
-  );
+    );
+  };
 
   return (
     <>
       <PageTitle title="Lịch hẹn của tôi" />
+      {reviewNotice && <Alert kind={reviewNotice.status === 'HIDDEN' ? 'warning' : 'success'}>{reviewNotice.message}</Alert>}
       {message && <Alert kind="success">{message}</Alert>}
       <ErrorBox error={error} />
       {empty ? (

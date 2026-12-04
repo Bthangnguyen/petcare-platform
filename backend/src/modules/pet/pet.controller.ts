@@ -20,6 +20,7 @@ export function petRouter(service: PetProfileService): Router {
   );
 
   r.get('/:id', handler((req, res) => send(req, res, service.getPet(owner(req), id(req)))));
+  r.get('/:id/health', handler((req, res) => send(req, res, service.getServiceHistory(owner(req), id(req)))));
 
   r.put(
     '/:id',

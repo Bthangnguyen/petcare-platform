@@ -122,6 +122,11 @@ export class PetProfileService {
     return { pet, weights: this.pets.findWeights(pet.id), vaccinations: this.pets.findVaccinations(pet.id) };
   }
 
+  getServiceHistory(ownerId: string, petId: string) {
+    this.ownedPet(ownerId, petId);
+    return this.pets.findServiceHistory(petId);
+  }
+
   addWeightRecord(ownerId: string, petId: string, weightKg: number, recordedAt: string): WeightRecord {
     const pet = this.ownedPet(ownerId, petId);
     if (recordedAt > this.today()) throw badRequest('Dữ liệu chưa hợp lệ.', { recordedAt: 'Ngày cân không được ở tương lai.' });
@@ -130,7 +135,7 @@ export class PetProfileService {
     return record;
   }
 
-  addVaccinationRecord(ownerId: string, petId: string, input: z.infer<typeof vaccinationSchema>): VaccinationRecord {
+  addVaccinationRecord(ownerId: string, petId: string, input: z.infer<typeof vaccinationSchema>, source: VaccinationRecord['source'] = 'MANUAL'): VaccinationRecord {
     const pet = this.ownedPet(ownerId, petId);
     const fields: Record<string, string> = {};
     if (input.injectionDate > this.today()) fields.injectionDate = 'Ngày tiêm không được ở tương lai.';
@@ -142,7 +147,7 @@ export class PetProfileService {
       vaccineName: input.vaccineName,
       injectionDate: input.injectionDate,
       revaccinationDate: input.revaccinationDate ?? null,
-      source: 'MANUAL',
+      source,
     };
     this.pets.insertVaccination(record);
     if (record.revaccinationDate) {
