@@ -11,11 +11,12 @@ export const FIRST_NOTICE_DAYS = 7;
 export const SECOND_NOTICE_DAYS = 1;
 
 export const postponeSchema = z.object({
-  dueDate: z.string({ required_error: 'Vui lòng chọn ngày mới.' }).refine(isIsoDate, 'Ngày không hợp lệ.'),
+  dueDate: z.string({ required_error: 'Vui lòng chọn ngày mới.' }).min(1, 'Vui lòng chọn ngày mới.').refine(isIsoDate, 'Ngày không hợp lệ.'),
 });
 
 /** What the reminders need to know about the pets of an owner (given by Pet Profile & Health Record). */
-export type PetsOfOwner = (ownerId: string) => { id: string; name: string; status: string }[];
+export type PetsOfOwner = (ownerId: string) => PetSummary[];
+type PetSummary = { id: string; name: string; status: string };
 
 export interface ReminderView extends Reminder {
   petName: string;
@@ -65,7 +66,8 @@ export class ReminderService implements ReminderPort {
       notifiedAt: null,
     };
     this.reminders.insert(reminder);
-    return overdue && this.isForActivePet(reminder) ? this.sendNotice(reminder, now) : reminder;
+    const pet = this.activePetOf(reminder);
+    return overdue && pet ? this.sendNotice(reminder, pet.name, now) : reminder;
   }
 
   /**
@@ -78,12 +80,15 @@ export class ReminderService implements ReminderPort {
   processDailyDueReminders(now: Date = this.clock.now()): number {
     const today = localDate(now);
     let sent = 0;
+    // The pets are read once per owner in a run, not once per reminder.
+    const petsByOwner = new Map<string, PetSummary[]>();
     for (const reminder of this.reminders.findOpenDueUntil(addDays(today, FIRST_NOTICE_DAYS))) {
-      if (!this.isForActivePet(reminder)) continue;
+      const pet = this.activePetOf(reminder, petsByOwner);
+      if (!pet) continue;
 
       if (reminder.dueDate < today) {
         if (reminder.status === 'OVERDUE') continue; // the overdue notice has been sent
-        this.sendNotice({ ...reminder, status: 'OVERDUE' }, now);
+        this.sendNotice({ ...reminder, status: 'OVERDUE' }, pet.name, now);
         sent += 1;
         continue;
       }
@@ -91,7 +96,7 @@ export class ReminderService implements ReminderPort {
       const secondNoticeFrom = addDays(reminder.dueDate, -SECOND_NOTICE_DAYS);
       const stageStart = today >= secondNoticeFrom ? secondNoticeFrom : addDays(reminder.dueDate, -FIRST_NOTICE_DAYS);
       if (reminder.notifiedAt && localDate(new Date(reminder.notifiedAt)) >= stageStart) continue;
-      this.sendNotice({ ...reminder, status: 'NOTIFIED' }, now);
+      this.sendNotice({ ...reminder, status: 'NOTIFIED' }, pet.name, now);
       sent += 1;
     }
     return sent;
@@ -138,17 +143,19 @@ export class ReminderService implements ReminderPort {
     return reminder;
   }
 
-  private petOf(reminder: Reminder) {
-    return this.petsOfOwner(reminder.ownerId).find((p) => p.id === reminder.petId);
-  }
-
-  private isForActivePet(reminder: Reminder): boolean {
-    return this.petOf(reminder)?.status === 'ACTIVE';
+  /** The pet of the reminder when it is active (archived pets get no notice); `cache` keeps the pets of each owner during a run. */
+  private activePetOf(reminder: Reminder, cache?: Map<string, PetSummary[]>): PetSummary | undefined {
+    let pets = cache?.get(reminder.ownerId);
+    if (!pets) {
+      pets = this.petsOfOwner(reminder.ownerId);
+      cache?.set(reminder.ownerId, pets);
+    }
+    const pet = pets.find((p) => p.id === reminder.petId);
+    return pet?.status === 'ACTIVE' ? pet : undefined;
   }
 
   /** Writes the in-app notice and remembers when it was sent. */
-  private sendNotice(reminder: Reminder, now: Date): Reminder {
-    const petName = this.petOf(reminder)?.name ?? 'Thú cưng';
+  private sendNotice(reminder: Reminder, petName: string, now: Date): Reminder {
     const days = daysBetween(localDate(now), reminder.dueDate);
     const overdue = days < 0;
     const when = overdue

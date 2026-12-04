@@ -283,6 +283,10 @@ describe('UC17 – actions of the pet owner', () => {
       assert.equal(bad.status, 400, String(dueDate));
       assert.ok(bad.body.error.fields.dueDate, String(dueDate));
     }
+    for (const dueDate of [undefined, '']) {
+      const missing = await owner.call('POST', path, { dueDate });
+      assert.equal(missing.body.error.fields.dueDate, 'Vui lòng chọn ngày mới.', String(dueDate));
+    }
     const taken = await owner.call('POST', path, { dueDate: '2027-03-10' });
     assert.equal(taken.status, 409);
     assert.equal(taken.body.error.code, 'REMINDER_EXISTS');

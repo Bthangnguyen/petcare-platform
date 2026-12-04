@@ -150,8 +150,9 @@ export class PetProfileService {
       source,
     };
     this.pets.insertVaccination(record);
-    if (record.revaccinationDate) {
-      // UC17: the re-vaccination date becomes a care reminder.
+    if (record.revaccinationDate && source === 'MANUAL') {
+      // UC17: the re-vaccination date the owner enters (UC03) becomes a care reminder.
+      // A record from a service result (UC16) gets its reminder from staffResult.service.ts, so it is not created twice here.
       this.reminders.createReminder({
         petId: pet.id,
         ownerId,

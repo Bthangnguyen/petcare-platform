@@ -82,6 +82,8 @@ export function RemindersPage() {
     } catch (e) {
       if (e instanceof ApiError && e.fields.dueDate) {
         setDateError(e.fields.dueDate);
+      } else if (e instanceof ApiError && e.code === 'REMINDER_EXISTS') {
+        setDateError(e.message); // shown under the date field of the open postpone form
       } else {
         setError(e);
         await load(); // the reminder may have changed in another window
