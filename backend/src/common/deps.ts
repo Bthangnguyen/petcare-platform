@@ -29,6 +29,6 @@ export interface AppDeps {
   auth: RequestHandler;
   /** UC17 (Thắng): NoopReminders until the real service is wired in app.ts. */
   reminders: ReminderPort;
-  /** UC20 (Quân): NoRatings until the real service is wired in app.ts. */
+  /** UC20 (Quân): ReviewRatingService, the average rating of the published reviews of a facility. */
   ratings: RatingReader;
 }
