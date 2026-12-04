@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TestCaseEntity>
+   <description>UC02 Scenario 1: Log in with valid pet owner credentials (an.owner@example.com / Password123) and verify redirect to the pet owner home page.</description>
+   <name>TC_UC02_01_LoginSuccess</name>
+   <tag>UC02</tag>
+   <comment></comment>
+   <recordOption>OTHER</recordOption>
+   <testCaseGuid>c19c0003-0001-4b01-9c02-000000000201</testCaseGuid>
+</TestCaseEntity>
