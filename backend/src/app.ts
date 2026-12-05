@@ -8,7 +8,8 @@ import { authenticate, requireRole } from './common/authMiddleware';
 import type { AppDeps } from './common/deps';
 import { OutboxMailer } from './common/mailer';
 import { NoopReminders } from './modules/reminder/reminder.port';
-import { NoRatings } from './modules/review/review.port';
+import { ReviewRepository } from './modules/review/review.repository';
+import { ReviewRatingService } from './modules/review/review.service';
 import { Clock, systemClock } from './common/time';
 import type { Db } from './db/database';
 import { availabilityRouter, bookingRouter, facilityBookingRouter } from './modules/booking/booking.controller';
@@ -45,7 +46,9 @@ import { QrCodeGenerator } from './modules/pet/qrCodeGenerator';
 export function createApp(db: Db, clock: Clock = systemClock) {
   const identity = new IdentityAccessService(new UserRepository(db), new SessionRepository(db), new PasswordHasher(), new LoginAttemptPolicy(), clock);
   const petService = new PetProfileService(new PetRepository(db), new QrCodeGenerator(), clock);
-  const catalog = new FacilityCatalogService(new FacilityRepository(db));
+  // UC20: the published reviews give the average rating of the search (UC06) and of the facility page.
+  const ratings = new ReviewRatingService(new ReviewRepository(db));
+  const catalog = new FacilityCatalogService(new FacilityRepository(db), ratings);
   const notifications = new NotificationService(new NotificationRepository(db), clock);
   const bookingRepo = new BookingRepository(db);
   const availability = new AvailabilityService(catalog, bookingRepo, clock);
@@ -63,7 +66,7 @@ export function createApp(db: Db, clock: Clock = systemClock) {
     mailer: new OutboxMailer(db, clock),
     auth,
     reminders: new NoopReminders(), // UC17: replace by the real ReminderService when it is merged
-    ratings: new NoRatings(), // UC20: replace by the real review service when it is merged
+    ratings, // UC20
   };
 
   const app = express();
