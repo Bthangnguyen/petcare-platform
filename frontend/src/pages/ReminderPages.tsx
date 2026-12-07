@@ -131,7 +131,7 @@ export function RemindersPage() {
             <button className="btn" type="submit" disabled={busy}>
               Lưu ngày mới
             </button>
-            <button className="btn btn-light" type="button" onClick={() => setOpen(null)}>
+            <button className="btn btn-light" type="button" disabled={busy} onClick={() => setOpen(null)}>
               Không
             </button>
           </form>
@@ -141,7 +141,7 @@ export function RemindersPage() {
             <button className="btn btn-danger" disabled={busy} onClick={() => act(`/reminders/${r.id}/dismiss`, {}, 'Đã bỏ qua nhắc lịch.')}>
               Xác nhận bỏ qua
             </button>
-            <button className="btn btn-light" onClick={() => setOpen(null)}>
+            <button className="btn btn-light" disabled={busy} onClick={() => setOpen(null)}>
               Không
             </button>
           </div>
@@ -150,10 +150,10 @@ export function RemindersPage() {
             <button className="btn" disabled={busy} onClick={() => act(`/reminders/${r.id}/complete`, {}, 'Đã đánh dấu hoàn thành.')}>
               Hoàn thành
             </button>
-            <button className="btn btn-light" onClick={() => show(r.id, 'postpone')}>
+            <button className="btn btn-light" disabled={busy} onClick={() => show(r.id, 'postpone')}>
               Hoãn
             </button>
-            <button className="btn btn-light" onClick={() => show(r.id, 'dismiss')}>
+            <button className="btn btn-light" disabled={busy} onClick={() => show(r.id, 'dismiss')}>
               Bỏ qua
             </button>
             <Link className="btn btn-light" to="/facilities">
