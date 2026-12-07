@@ -8,6 +8,7 @@ import type { NotificationService } from '../notification/notification.service';
 import type { PetProfileService } from '../pet/pet.service';
 import { AvailabilityService } from './availability.service';
 import { Booking, BookingRepository, BookingStatus } from './booking.repository';
+import type { Db } from '../../db/database';
 
 export const bookingSchema = z.object({
   petId: z.string().min(1, 'Vui lòng chọn thú cưng.'),
@@ -56,6 +57,31 @@ export class BookingService {
     private readonly notifications: NotificationService,
     private readonly clock: Clock,
   ) {}
+
+  /** UC16 reads staff bookings and completes them through the booking module. */
+  staffResultBookings(db: Db, actorId: string, bookingId?: string, complete = false) {
+    const now = this.clock.now();
+    const rows = db.prepare(`SELECT b.id, b.owner_id AS ownerId, s.id AS actorStaffId
+      FROM bookings b JOIN staff_members s ON s.facility_id = b.facility_id
+      WHERE s.user_id = ? AND (? IS NULL OR b.id = ?) ${bookingId ? '' : 'AND b.staff_id = s.id'}
+      ORDER BY b.start_at, b.id`)
+      .all(actorId, bookingId ?? null, bookingId ?? null) as { id: string; ownerId: string; actorStaffId: string }[];
+    if (bookingId && !rows.length) {
+      if (!this.bookings.findById(bookingId)) throw notFound('Không tìm thấy lịch hẹn.');
+      throw forbidden('Bạn không thuộc cơ sở phục vụ lịch hẹn này.');
+    }
+    return rows.map((row) => {
+      const booking = this.bookings.findById(row.id)!;
+      if (complete) {
+        if (!['CHECKED_IN', 'IN_PROGRESS', 'COMPLETED'].includes(booking.status)) {
+          throw conflict('INVALID_BOOKING_STATUS', 'Lịch hẹn chưa đủ điều kiện ghi kết quả.');
+        }
+        if (booking.status !== 'COMPLETED') this.bookings.updateStatus(booking.id, 'COMPLETED', null);
+        booking.status = 'COMPLETED';
+      }
+      return { ...this.toView(booking, now), ownerId: row.ownerId, actorStaffId: row.actorStaffId };
+    });
+  }
 
   private isCancellable(b: Booking, now: Date): boolean {
     return b.status === 'CONFIRMED' && new Date(b.startAt).getTime() - now.getTime() >= config.cancelLimitHours * 3600_000;

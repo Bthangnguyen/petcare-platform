@@ -1,8 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ApiError, get, post, put, type Pet, type VaccinationRecord, type WeightRecord } from '../api';
+import { ApiError, get, post, put, type BookingView, type Pet, type VaccinationRecord, type WeightRecord } from '../api';
 import { Alert, ErrorBox, Field, PageTitle, Spinner } from '../components/ui';
 import { formatDate, today } from '../format';
+import { ServiceHistory, type ServiceResult } from './StaffPages';
 
 /** UC03 "My pets": list of pets with the actions view, edit and archive. */
 export function PetsPage() {
@@ -253,8 +254,39 @@ export function PetDetailPage() {
       </div>
       <WeightSection petId={pet.id} weights={weights} onChanged={load} />
       <VaccinationSection petId={pet.id} items={vaccinations} onChanged={load} />
+      <PetServiceHistory key={pet.id} petId={pet.id} />
     </>
   );
+}
+
+function PetServiceHistory({ petId }: { petId: string }) {
+  const [records, setRecords] = useState<ServiceResult[]>();
+  const [error, setError] = useState<unknown>();
+  useEffect(() => {
+    let current = true;
+    async function loadHistory() {
+      try {
+        const history = await get<ServiceResult[]>(`/pets/${encodeURIComponent(petId)}/health`);
+        if (!current) return;
+        setRecords(history);
+        if (!history.length) return;
+
+        const { upcoming, past } = await get<{ upcoming: BookingView[]; past: BookingView[] }>('/bookings/mine');
+        if (!current) return;
+        const facilityNames = new Map([...upcoming, ...past].map(({ facility }) => [facility.id, facility.name]));
+        setRecords(history.map((record) => ({ ...record, facilityName: facilityNames.get(record.facilityId) })));
+      } catch (err) {
+        if (current) setError(err);
+      }
+    }
+    void loadHistory();
+    return () => { current = false; };
+  }, [petId]);
+  return <section className="card">
+    <ErrorBox error={error} />
+    {!records && !error && <Spinner />}
+    {records && <ServiceHistory records={records} />}
+  </section>;
 }
 
 function WeightSection({ petId, weights, onChanged }: { petId: string; weights: WeightRecord[]; onChanged: () => void }) {

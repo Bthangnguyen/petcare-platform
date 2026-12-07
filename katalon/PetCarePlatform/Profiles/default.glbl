@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<GlobalVariableEntities>
+   <description>Default execution profile for Pet Care Platform local testing</description>
+   <name>default</name>
+   <tag></tag>
+   <defaultProfile>true</defaultProfile>
+   <GlobalVariableEntity>
+      <description>Base URL of the Pet Care Platform application (no trailing slash)</description>
+      <initValue>'http://localhost:3000'</initValue>
+      <name>BASE_URL</name>
+   </GlobalVariableEntity>
+   <GlobalVariableEntity>
+      <description>Demo pet owner e-mail from seed.ts</description>
+      <initValue>'an.owner@example.com'</initValue>
+      <name>OWNER_EMAIL</name>
+   </GlobalVariableEntity>
+   <GlobalVariableEntity>
+      <description>Demo pet owner password from seed.ts</description>
+      <initValue>'Password123'</initValue>
+      <name>OWNER_PASSWORD</name>
+   </GlobalVariableEntity>
+   <GlobalVariableEntity>
+      <description>Expected display full name for an.owner@example.com</description>
+      <initValue>'Nguyễn Văn An'</initValue>
+      <name>OWNER_FULL_NAME</name>
+   </GlobalVariableEntity>
+   <GlobalVariableEntity>
+      <description>Invalid password for negative login scenario (UC02 Scenario 2)</description>
+      <initValue>'SaiMatKhau99'</initValue>
+      <name>WRONG_PASSWORD</name>
+   </GlobalVariableEntity>
+   <GlobalVariableEntity>
+      <description>Default wait/verify timeout in seconds</description>
+      <initValue>10</initValue>
+      <name>DEFAULT_TIMEOUT</name>
+   </GlobalVariableEntity>
+</GlobalVariableEntities>
