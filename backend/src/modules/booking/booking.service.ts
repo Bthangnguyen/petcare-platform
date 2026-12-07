@@ -223,9 +223,12 @@ export class BookingService {
     return this.bookings.findByFacilities(facilityIds, { status: filter.status, staffId: filter.staffId, facilityId: filter.facilityId, ...range }).map((b) => this.toView(b, now));
   }
 
-  /** Lists facilities and staff owned by the actor for UC11 filter dropdowns. */
+  /** Lists approved facilities and their staff owned by the actor for UC11 filter dropdowns. */
   listFacilityFilters(actorId: string) {
-    const facilities = this.catalog.facilitiesOf(actorId).map((f) => ({ id: f.id, name: f.name }));
+    const facilities = this.catalog
+      .facilitiesOf(actorId)
+      .filter((f) => f.status === 'APPROVED')
+      .map((f) => ({ id: f.id, name: f.name }));
     const staff = facilities.flatMap((f) =>
       this.catalog.listStaffOfFacility(f.id).map((s) => ({ id: s.id, name: s.name, facilityId: f.id })),
     );
