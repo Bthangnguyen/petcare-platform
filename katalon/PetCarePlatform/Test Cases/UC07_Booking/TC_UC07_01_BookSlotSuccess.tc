@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TestCaseEntity>
+   <description>UC07 Scenario 1: Log in as pet owner, select facility, service, pet, working date, first free slot, confirm booking, and verify in My Bookings.</description>
+   <name>TC_UC07_01_BookSlotSuccess</name>
+   <tag>UC07</tag>
+   <comment></comment>
+   <recordOption>OTHER</recordOption>
+   <testCaseGuid>c20c0003-0001-4b01-9c07-000000000701</testCaseGuid>
+</TestCaseEntity>

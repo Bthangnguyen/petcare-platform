@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { z } from 'zod';
 import { badRequest, conflict, notFound } from '../../common/errors';
 import { Clock, isIsoDate, localDate } from '../../common/time';
+import { NoopReminders, ReminderPort } from '../reminder/reminder.port';
 import { Pet, PetRepository, VaccinationRecord, WeightRecord } from './pet.repository';
 import { QrCodeGenerator } from './qrCodeGenerator';
 
@@ -43,6 +44,7 @@ export class PetProfileService {
     private readonly pets: PetRepository,
     private readonly qr: QrCodeGenerator,
     private readonly clock: Clock,
+    private readonly reminders: ReminderPort = new NoopReminders(),
   ) {}
 
   private today(): string {
@@ -120,6 +122,11 @@ export class PetProfileService {
     return { pet, weights: this.pets.findWeights(pet.id), vaccinations: this.pets.findVaccinations(pet.id) };
   }
 
+  getServiceHistory(ownerId: string, petId: string) {
+    this.ownedPet(ownerId, petId);
+    return this.pets.findServiceHistory(petId);
+  }
+
   addWeightRecord(ownerId: string, petId: string, weightKg: number, recordedAt: string): WeightRecord {
     const pet = this.ownedPet(ownerId, petId);
     if (recordedAt > this.today()) throw badRequest('Dữ liệu chưa hợp lệ.', { recordedAt: 'Ngày cân không được ở tương lai.' });
@@ -128,7 +135,7 @@ export class PetProfileService {
     return record;
   }
 
-  addVaccinationRecord(ownerId: string, petId: string, input: z.infer<typeof vaccinationSchema>): VaccinationRecord {
+  addVaccinationRecord(ownerId: string, petId: string, input: z.infer<typeof vaccinationSchema>, source: VaccinationRecord['source'] = 'MANUAL'): VaccinationRecord {
     const pet = this.ownedPet(ownerId, petId);
     const fields: Record<string, string> = {};
     if (input.injectionDate > this.today()) fields.injectionDate = 'Ngày tiêm không được ở tương lai.';
@@ -140,9 +147,21 @@ export class PetProfileService {
       vaccineName: input.vaccineName,
       injectionDate: input.injectionDate,
       revaccinationDate: input.revaccinationDate ?? null,
-      source: 'MANUAL',
+      source,
     };
     this.pets.insertVaccination(record);
+    if (record.revaccinationDate && source === 'MANUAL') {
+      // UC17: the re-vaccination date the owner enters (UC03) becomes a care reminder.
+      // A record from a service result (UC16) gets its reminder from staffResult.service.ts, so it is not created twice here.
+      this.reminders.createReminder({
+        petId: pet.id,
+        ownerId,
+        careType: 'VACCINATION',
+        dueDate: record.revaccinationDate,
+        title: `Tiêm nhắc: ${record.vaccineName}`,
+        source: 'MANUAL',
+      });
+    }
     return record;
   }
 
