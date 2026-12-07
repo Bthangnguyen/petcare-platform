@@ -7,7 +7,8 @@ import { errorHandler, requestIdMiddleware, send } from './common/api';
 import { authenticate, requireRole } from './common/authMiddleware';
 import type { AppDeps } from './common/deps';
 import { OutboxMailer } from './common/mailer';
-import { NoopReminders } from './modules/reminder/reminder.port';
+import { ReminderRepository } from './modules/reminder/reminder.repository';
+import { ReminderService } from './modules/reminder/reminder.service';
 import { ReviewRepository } from './modules/review/review.repository';
 import { ReviewRatingService } from './modules/review/review.service';
 import { Clock, systemClock } from './common/time';
@@ -45,11 +46,13 @@ import { QrCodeGenerator } from './modules/pet/qrCodeGenerator';
  */
 export function createApp(db: Db, clock: Clock = systemClock) {
   const identity = new IdentityAccessService(new UserRepository(db), new SessionRepository(db), new PasswordHasher(), new LoginAttemptPolicy(), clock);
-  const petService = new PetProfileService(new PetRepository(db), new QrCodeGenerator(), clock);
   // UC20: the published reviews give the average rating of the search (UC06) and of the facility page.
   const ratings = new ReviewRatingService(new ReviewRepository(db));
   const catalog = new FacilityCatalogService(new FacilityRepository(db), ratings);
   const notifications = new NotificationService(new NotificationRepository(db), clock);
+  // UC17. The reminders read the pets through the pet service, which is created on the next line and creates reminders itself (UC03).
+  const reminderService: ReminderService = new ReminderService(new ReminderRepository(db), notifications, clock, (ownerId) => petService.listPets(ownerId, true));
+  const petService: PetProfileService = new PetProfileService(new PetRepository(db), new QrCodeGenerator(), clock, reminderService);
   const bookingRepo = new BookingRepository(db);
   const availability = new AvailabilityService(catalog, bookingRepo, clock);
   const bookingService = new BookingService(bookingRepo, catalog, availability, petService, notifications, clock);
@@ -65,11 +68,12 @@ export function createApp(db: Db, clock: Clock = systemClock) {
     bookings: bookingService,
     mailer: new OutboxMailer(db, clock),
     auth,
-    reminders: new NoopReminders(), // UC17: replace by the real ReminderService when it is merged
+    reminders: reminderService, // UC17
     ratings, // UC20
   };
 
   const app = express();
+  app.locals.reminders = reminderService; // server.ts starts the daily scan with it; the tests call it with their own date
   app.disable('x-powered-by');
   app.use(requestIdMiddleware);
   app.use(express.json({ limit: '1mb' }));
@@ -88,11 +92,13 @@ export function createApp(db: Db, clock: Clock = systemClock) {
   api.use('/facility-owner', auth, requireRole('FACILITY_OWNER'), facilityManagementRouter(deps)); // UC13, UC14
   api.use('/admin', auth, requireRole('SYSTEM_ADMINISTRATOR'), adminRouter(deps)); // UC21
   api.use('/staff', auth, requireRole('STAFF'), staffRouter(deps)); // UC16
-  api.use('/reminders', auth, requireRole('PET_OWNER'), reminderRouter(deps)); // UC17
+  api.use('/reminders', auth, requireRole('PET_OWNER'), reminderRouter(reminderService)); // UC17
   api.use('/reviews', reviewRouter(deps)); // UC20: public list of the reviews of a facility, so the router applies deps.auth itself
   if (config.exposeDevOutbox) {
     // Development e-mail outbox (closed when NODE_ENV=production): lets the demo show the reset link of UC24 without an e-mail provider.
     api.get('/dev/outbox', (req, res) => send(req, res, deps.mailer.list()));
+    // Development only (UC17): runs the daily reminder scan now, for testing and for the demo.
+    api.post('/dev/reminders/scan', (req, res) => send(req, res, { sent: reminderService.processDailyDueReminders() }));
   }
   api.use('/notifications', notificationRouter(notifications, auth, authenticate(identity, { recordActivity: false })));
   api.use((_req, res) => {

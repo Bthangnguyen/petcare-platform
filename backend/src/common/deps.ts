@@ -27,7 +27,7 @@ export interface AppDeps {
   mailer: OutboxMailer;
   /** AuthMiddleware: use it on the routes of your router that need a login (a router mounted without auth, for example /reviews). */
   auth: RequestHandler;
-  /** UC17 (Thắng): NoopReminders until the real service is wired in app.ts. */
+  /** UC17 (Thắng): ReminderService. UC16 calls createReminder for a result with a next due date. */
   reminders: ReminderPort;
   /** UC20 (Quân): ReviewRatingService, the average rating of the published reviews of a facility. */
   ratings: RatingReader;

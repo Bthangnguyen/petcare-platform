@@ -4,11 +4,12 @@ import { test } from 'node:test';
 import { createApp } from '../src/app';
 import { openDatabase } from '../src/db/database';
 import { DEMO_PASSWORD, seedDemoData } from '../src/db/seed';
-import { NoopReminders } from '../src/modules/reminder/reminder.port';
+import { ReminderService } from '../src/modules/reminder/reminder.service';
 
 test('UC16 validates and submits health data, hides drafts and retains corrections in UC04', async (t) => {
   let now = new Date('2026-12-01T08:00:00+07:00');
-  const reminder = t.mock.method(NoopReminders.prototype, 'createReminder');
+  // app.ts gives UC16 the real ReminderService (UC17); the spy counts the calls and still runs it.
+  const reminder = t.mock.method(ReminderService.prototype, 'createReminder');
   const db = openDatabase(':memory:');
   seedDemoData(db, now);
   const server = createApp(db, { now: () => now }).listen(0, '127.0.0.1');
@@ -108,6 +109,12 @@ test('UC16 validates and submits health data, hides drafts and retains correctio
       petId: detail.body.data.pet.pet.id, ownerId: detail.body.data.booking.ownerId,
       careType: 'VACCINATION', dueDate: '2027-12-01', title: 'Tiêm nhắc Vắc-xin thử', source: 'SERVICE_RESULT',
     });
+    // The reminder exists once, from the service result, and the owner sees it in UC17.
+    const reminders = (await call(`/reminders?petId=${detail.body.data.pet.pet.id}`, owner)).body.data
+      .filter((row: { dueDate: string; careType: string }) => row.dueDate === '2027-12-01' && row.careType === 'VACCINATION');
+    assert.equal(reminders.length, 1);
+    assert.equal(reminders[0].source, 'SERVICE_RESULT');
+    assert.equal(reminders[0].status, 'PENDING');
     const notifications = (await call('/notifications', owner)).body.data.items;
     assert.equal(notifications.filter((notice: { type: string }) => notice.type === 'RESULT_ADDED').length, 1);
     assert.equal((await call(`${path}/result`, staff, result)).status, 409);
