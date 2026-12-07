@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Project>
-   <description>Katalon Studio WebUI automated test project for Pet Care Platform (Issue #19 - UC02).</description>
+   <description>Katalon Studio WebUI automated test project for Pet Care Platform (Issues #19 &amp; #20 - UC02 &amp; UC07).</description>
    <name>PetCarePlatform</name>
    <tag></tag>
    <UUID>a19c0001-7e57-4b01-9c02-000000000001</UUID>

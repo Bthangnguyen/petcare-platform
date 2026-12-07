@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TestCaseEntity>
+   <description>UC07 Scenario 2: Select a free slot, have another owner book the exact same slot via API first, then confirm and verify SLOT_TAKEN warning and updated slot list.</description>
+   <name>TC_UC07_02_SlotTakenConflict</name>
+   <tag>UC07</tag>
+   <comment></comment>
+   <recordOption>OTHER</recordOption>
+   <testCaseGuid>c20c0003-0002-4b01-9c07-000000000702</testCaseGuid>
+</TestCaseEntity>
