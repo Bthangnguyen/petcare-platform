@@ -2,7 +2,8 @@
 
 | Thư mục / tệp | Nội dung |
 |---|---|
-| `test/` | Hướng dẫn kiểm thử (`HUONG_DAN_KIEM_THU.md`) và **`TestCases_PetCarePlatform.xlsx`**, file test case chính của PA4: 24 ca cho UC02, UC03, UC07; UC02 do Thái chạy tay (22/11), UC03 và UC07 do chạy tự động (Playwright). |
+| `test/` | Tài liệu kiểm thử của PA5: kế hoạch (`TestPlan_PetCarePlatform.docx`), **90 ca cho 18 use case** (`TestCases_PetCarePlatform.xlsx`), báo cáo (`TestReport_PetCarePlatform.xlsx`), kiểm thử tự động bằng Katalon và hướng dẫn kiểm thử. Cột Tester ghi ai (hoặc script nào) đã chạy từng ca. |
+| `demo/` | Kịch bản demo của PA5. |
 | `MoTaManHinh_UC06_UC07_UC11.md` | Mô tả màn hình tìm cơ sở, đặt lịch và lịch hẹn của cơ sở (Trường). |
 | `pa4/quynh/` | Bàn giao của Quỳnh: kết quả kiểm thử UC03, mô tả màn hình đăng nhập, đăng ký, trang chủ, hồ sơ thú cưng, ghi chú xác minh. |
 | `pa4/thai/` | Bàn giao của Thái: kết quả chạy tay 8 ca UC02 và ghi chú xác minh bản sửa lỗi phiên (issue #1). |
