@@ -28,9 +28,20 @@ export default function Layout() {
         .then((r) => alive && setUnread(r.unread))
         .catch(() => undefined);
     load();
+    const onNotificationsChanged = (event: Event) => {
+      if (!alive) return;
+      const count = (event as CustomEvent<{ unread?: number }>).detail?.unread;
+      if (typeof count === 'number') {
+        setUnread(count);
+      } else {
+        load();
+      }
+    };
+    window.addEventListener('petcare:notifications-changed', onNotificationsChanged);
     const t = setInterval(load, 30_000);
     return () => {
       alive = false;
+      window.removeEventListener('petcare:notifications-changed', onNotificationsChanged);
       clearInterval(t);
     };
   }, [user]);

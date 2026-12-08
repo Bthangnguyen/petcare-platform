@@ -282,10 +282,12 @@ describe('UC07 Book appointment and UC09 Manage my bookings', () => {
     await other.login('hung.fo@example.com');
     assert.equal((await other.call('POST', `/api/facility-bookings/${b.id}/status`, { status: 'IN_PROGRESS' })).status, 403);
 
-    // UC11 filters & reassign staff
+    // UC11 filters & reassign staff (only APPROVED facilities appear in the dropdown, issue #58)
     const meta = await fo.call('GET', '/api/facility-bookings/filters');
     assert.equal(meta.status, 200);
-    assert.ok(meta.body.data.facilities.length >= 2);
+    const filterNames = meta.body.data.facilities.map((f: any) => f.name);
+    assert.deepEqual(filterNames, ['Bubble Pet Grooming', 'Happy Paws Pet Spa']);
+    assert.ok(!filterNames.some((n: string) => n.includes('bản nháp') || n.includes('chờ duyệt') || n.includes('Riverside')));
     const otherStaff = meta.body.data.staff.find((s: any) => s.facilityId === b.facility.id && s.id !== b.staff.id);
     assert.ok(otherStaff);
     const reassigned = await fo.call('POST', `/api/facility-bookings/${b.id}/reassign`, { staffId: otherStaff.id });

@@ -341,7 +341,13 @@ export function FacilityBookingsPage() {
 export function NotificationsPage() {
   const [data, setData] = useState<{ items: NotificationItem[]; unread: number } | null>(null);
   const [error, setError] = useState<unknown>(null);
-  const load = () => get<{ items: NotificationItem[]; unread: number }>('/notifications').then(setData).catch(setError);
+  const load = () =>
+    get<{ items: NotificationItem[]; unread: number }>('/notifications')
+      .then((res) => {
+        setData(res);
+        window.dispatchEvent(new CustomEvent('petcare:notifications-changed', { detail: { unread: res.unread } }));
+      })
+      .catch(setError);
   useEffect(() => {
     load();
   }, []);
