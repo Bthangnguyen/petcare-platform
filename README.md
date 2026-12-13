@@ -2,6 +2,16 @@
 
 Ứng dụng web kết nối chủ thú cưng với cơ sở chăm sóc thú cưng (spa, phòng khám thú y, khách sạn thú cưng): đặt lịch trực tuyến
 và một hồ sơ sức khỏe cho mỗi thú cưng. Bản này là kết quả Sprint 5 (v0.5.2): **backend Express + TypeScript**,
+
+## Tổng quan nhanh
+
+| | |
+| --- | --- |
+| **Bài toán** | Chủ thú cưng phải gọi điện từng nơi để đặt spa, khám thú y hay gửi khách sạn, và hồ sơ sức khỏe của thú cưng nằm rải rác ở nhiều cơ sở. |
+| **Sản phẩm** | Một nền tảng web cho 4 vai trò (chủ thú cưng, chủ cơ sở, nhân viên, quản trị viên): tìm cơ sở, xem khung giờ trống, đặt lịch, ghi kết quả dịch vụ vào hồ sơ sức khỏe, nhắc lịch chăm sóc và đánh giá. |
+| **Kết quả** | 18 use case chạy được qua 5 sprint Scrum; 101 test API, kiểm thử hồi quy Playwright trên nhiều trình duyệt, 57 ca kiểm thử theo workbook và kịch bản Katalon; CI trên GitHub Actions. |
+| **Vai trò của tôi** | **Nguyễn Quang Thắng – trưởng nhóm (Nhóm 12, 5 thành viên)**: lập kế hoạch sprint, thiết kế module backend, review pull request và phát hành từng mốc. |
+| **Công nghệ** | TypeScript, Node.js, Express, React, Vite, SQLite (đích triển khai PostgreSQL), Playwright, Katalon, GitHub Actions. |
 **frontend React + TypeScript**, cơ sở dữ liệu **SQLite** (chạy không cần cài đặt; đích triển khai là PostgreSQL, xem SAD mục 5).
 
 ## Chức năng đã chạy được (18 use case)
