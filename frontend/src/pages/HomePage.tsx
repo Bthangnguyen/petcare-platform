@@ -73,7 +73,9 @@ function Visitor() {
     <>
       <section className="hero">
         <div>
-          <h1>Chăm sóc thú cưng dễ dàng hơn</h1>
+          <h1>
+            Chăm sóc <span style={{ whiteSpace: 'nowrap' }}>thú cưng</span> dễ dàng hơn
+          </h1>
           <p>Tìm spa, phòng khám thú y và khách sạn thú cưng gần bạn, xem lịch trống và đặt lịch chỉ trong vài bước. Quản lý hồ sơ sức khỏe của thú cưng với mã QR.</p>
           <div className="hero-actions">
             <Link className="btn" to="/facilities">
