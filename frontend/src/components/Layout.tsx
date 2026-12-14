@@ -106,6 +106,9 @@ export default function Layout() {
                   <span aria-hidden="true">🔔</span>
                   {unread > 0 && <span className="badge" data-testid="unread-badge">{unread}</span>}
                 </NavLink>
+                <span className="user-avatar" aria-hidden="true">
+                  {user.fullName.trim().split(' ').pop()?.charAt(0).toUpperCase()}
+                </span>
                 <span className="user-name" title={ROLE_LABEL[user.role]}>
                   {user.fullName}
                 </span>

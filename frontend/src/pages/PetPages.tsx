@@ -47,6 +47,9 @@ export function PetsPage() {
         <div className="stack">
           {pets.map((p) => (
             <article className="card row" key={p.id}>
+              <span className="avatar pet" aria-hidden="true">
+                {p.species === 'Mèo' ? '🐱' : p.species === 'Chó' ? '🐶' : '🐾'}
+              </span>
               <div className="grow">
                 <h2>
                   <Link to={`/pets/${p.id}`}>{p.name}</Link>

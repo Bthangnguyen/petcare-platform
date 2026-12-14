@@ -117,6 +117,9 @@ export function FacilitiesPage() {
           <div className="stack">
             {results.map((f) => (
               <article key={f.id} className="card facility-card">
+                <span className="avatar" aria-hidden="true">
+                  {f.name.charAt(0)}
+                </span>
                 <h2>
                   <Link to={`/facilities/${f.id}`}>{f.name}</Link>
                 </h2>
