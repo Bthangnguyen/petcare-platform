@@ -1,7 +1,7 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ApiError, get, post, put, type BookingView, type Pet, type VaccinationRecord, type WeightRecord } from '../api';
-import { Alert, ErrorBox, Field, PageTitle, Spinner } from '../components/ui';
+import { Alert, ErrorBox, Field, PageTitle, PawIcon, Photo, petPhoto, Spinner } from '../components/ui';
 import { formatDate, today } from '../format';
 import { ServiceHistory, type ServiceResult } from './StaffPages';
 
@@ -47,9 +47,7 @@ export function PetsPage() {
         <div className="stack">
           {pets.map((p) => (
             <article className="card row" key={p.id}>
-              <span className="avatar pet" aria-hidden="true">
-                {p.species === 'Mèo' ? '🐱' : p.species === 'Chó' ? '🐶' : '🐾'}
-              </span>
+              <Photo name={petPhoto(p.species)} className="avatar pet" />
               <div className="grow">
                 <h2>
                   <Link to={`/pets/${p.id}`}>{p.name}</Link>
@@ -233,6 +231,7 @@ export function PetDetailPage() {
       {pet.status === 'ARCHIVED' && <Alert kind="warning">Hồ sơ này đã được lưu trữ.</Alert>}
       <div className="grid-2">
         <section className="card">
+          <Photo name={petPhoto(pet.species)} className="pet-portrait" />
           <h2>Thông tin chung</h2>
           <dl className="facts">
             <dt>Loài</dt>
@@ -249,9 +248,18 @@ export function PetDetailPage() {
             <dd>{pet.allergies.length ? pet.allergies.join(', ') : 'Không có'}</dd>
           </dl>
         </section>
-        <section className="card center">
+        <section className="card center qr-card">
           <h2>Mã QR của thú cưng</h2>
-          {qr ? <img src={qr} alt={`Mã QR của ${pet.name}`} width={180} height={180} /> : <Spinner />}
+          {qr ? (
+            <div className="qr-frame">
+              <img src={qr} alt={`Mã QR của ${pet.name}`} width={200} height={200} />
+              <span className="qr-badge" aria-hidden="true">
+                <PawIcon />
+              </span>
+            </div>
+          ) : (
+            <Spinner />
+          )}
           <p className="muted">Nhân viên cơ sở quét mã này để mở hồ sơ (cần có lịch hẹn tại cơ sở).</p>
         </section>
       </div>
@@ -357,20 +365,131 @@ function WeightSection({ petId, weights, onChanged }: { petId: string; weights: 
   );
 }
 
+/** Smooth curve through the points (monotone cubic, so that the line never overshoots between two weights). */
+function smoothPath(pts: { x: number; y: number }[]): string {
+  const n = pts.length;
+  if (n === 2) return `M${pts[0].x},${pts[0].y}L${pts[1].x},${pts[1].y}`;
+  const dx: number[] = [];
+  const m: number[] = [];
+  for (let i = 0; i < n - 1; i++) {
+    dx.push(pts[i + 1].x - pts[i].x);
+    m.push((pts[i + 1].y - pts[i].y) / dx[i]);
+  }
+  const t = [m[0]];
+  for (let i = 1; i < n - 1; i++) t.push(m[i - 1] * m[i] <= 0 ? 0 : (m[i - 1] + m[i]) / 2);
+  t.push(m[n - 2]);
+  for (let i = 0; i < n - 1; i++) {
+    if (m[i] === 0) {
+      t[i] = 0;
+      t[i + 1] = 0;
+    } else {
+      const a = t[i] / m[i];
+      const b = t[i + 1] / m[i];
+      const sum = a * a + b * b;
+      if (sum > 9) {
+        const k = 3 / Math.sqrt(sum);
+        t[i] = k * a * m[i];
+        t[i + 1] = k * b * m[i];
+      }
+    }
+  }
+  let d = `M${pts[0].x},${pts[0].y}`;
+  for (let i = 0; i < n - 1; i++) {
+    const h = dx[i] / 3;
+    d += `C${pts[i].x + h},${pts[i].y + t[i] * h} ${pts[i + 1].x - h},${pts[i + 1].y - t[i + 1] * h} ${pts[i + 1].x},${pts[i + 1].y}`;
+  }
+  return d;
+}
+
+const shortDate = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+
 function WeightChart({ weights }: { weights: WeightRecord[] }) {
-  const w = 320;
-  const h = 90;
-  const min = Math.min(...weights.map((x) => x.weightKg));
-  const max = Math.max(...weights.map((x) => x.weightKg));
-  const span = max - min || 1;
-  const pts = weights.map((x, i) => `${10 + (i * (w - 20)) / (weights.length - 1)},${h - 12 - ((x.weightKg - min) / span) * (h - 24)}`);
+  const box = useRef<HTMLDivElement>(null);
+  const [W, setW] = useState(640); // the chart is drawn at the real width of its box, so the text keeps the same size on every screen
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const measure = () => setW(Math.max(300, Math.round(el.clientWidth)));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  const sorted = [...weights].sort((a, b) => a.recordedAt.localeCompare(b.recordedAt));
+  const H = 250;
+  const L = 48;
+  const R = 28;
+  const T = 34;
+  const B = 36;
+  const values = sorted.map((p) => p.weightKg);
+  const lo = Math.min(...values);
+  const hi = Math.max(...values);
+  const pad = Math.max((hi - lo) * 0.3, 0.4);
+  const yMin = Math.max(0, lo - pad);
+  const yMax = hi + pad;
+  const t0 = Date.parse(sorted[0].recordedAt);
+  const t1 = Date.parse(sorted[sorted.length - 1].recordedAt);
+  const px = (iso: string) => (t1 === t0 ? L + (W - L - R) / 2 : L + ((Date.parse(iso) - t0) / (t1 - t0)) * (W - L - R));
+  const py = (v: number) => T + (1 - (v - yMin) / (yMax - yMin)) * (H - T - B);
+  const pts = sorted.map((p) => ({ x: px(p.recordedAt), y: py(p.weightKg), p }));
+  const line = smoothPath(pts);
+  const area = `${line}L${pts[pts.length - 1].x},${H - B}L${pts[0].x},${H - B}Z`;
+  const ticks = [0, 1, 2, 3].map((i) => yMin + ((yMax - yMin) * i) / 3);
+  const last = pts[pts.length - 1];
+  const prev = sorted[sorted.length - 2];
+  const delta = last.p.weightKg - prev.weightKg;
+  const deltaText = `${delta > 0 ? '+' : delta < 0 ? '−' : ''}${Math.abs(delta).toFixed(1)} kg`;
+  const labelEvery = pts.length <= 6 ? 1 : Math.ceil(pts.length / 5);
+  const bubbleX = Math.min(Math.max(last.x, L + 34), W - R - 34);
+
   return (
-    <svg viewBox={`0 0 ${w} ${h}`} width="100%" style={{ maxWidth: 360 }} role="img" aria-label="Biểu đồ cân nặng theo thời gian">
-      <polyline points={pts.join(' ')} fill="none" stroke="#0f766e" strokeWidth="2.5" />
-      {pts.map((p, i) => (
-        <circle key={i} cx={p.split(',')[0]} cy={p.split(',')[1]} r="3.5" fill="#0f766e" />
-      ))}
-    </svg>
+    <div className="weight-chart" ref={box}>
+      <div className="chart-head">
+        <span className="chart-value">
+          {last.p.weightKg}
+          <small>kg</small>
+        </span>
+        <span className="delta">{deltaText} so với lần cân trước</span>
+        <span className="chart-sub">Lần cân gần nhất: {formatDate(last.p.recordedAt)}</span>
+      </div>
+      <svg className="chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Biểu đồ cân nặng theo thời gian">
+        <defs>
+          <linearGradient id="weight-fill" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#f97316" stopOpacity=".32" />
+            <stop offset="100%" stopColor="#f97316" stopOpacity="0" />
+          </linearGradient>
+        </defs>
+        {ticks.map((v) => (
+          <g key={v}>
+            <line x1={L} x2={W - R} y1={py(v)} y2={py(v)} className="chart-grid" />
+            <text x={L - 10} y={py(v) + 4} textAnchor="end">
+              {v.toFixed(1)}
+            </text>
+          </g>
+        ))}
+        <path d={area} fill="url(#weight-fill)" />
+        <path d={line} fill="none" stroke="#f97316" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" />
+        {pts.map((p, i) => (
+          <g key={p.p.id}>
+            {i % labelEvery === 0 || i === pts.length - 1 ? (
+              <text x={p.x} y={H - 10} textAnchor={i === 0 && pts.length > 1 ? 'start' : i === pts.length - 1 ? 'end' : 'middle'}>
+                {shortDate(p.p.recordedAt)}
+              </text>
+            ) : null}
+            <circle cx={p.x} cy={p.y} r="5.5" fill="#fff" stroke="#f97316" strokeWidth="3">
+              <title>{`${formatDate(p.p.recordedAt)}: ${p.p.weightKg} kg`}</title>
+            </circle>
+          </g>
+        ))}
+        <circle cx={last.x} cy={last.y} r="11" fill="#f97316" opacity=".18" className="chart-pulse" />
+        <g transform={`translate(${bubbleX} ${Math.max(last.y - 40, 4)})`}>
+          <rect x="-34" y="0" width="68" height="26" rx="13" fill="#2b2118" />
+          <text x="0" y="17.5" textAnchor="middle" className="chart-bubble">
+            {last.p.weightKg} kg
+          </text>
+        </g>
+      </svg>
+    </div>
   );
 }
 

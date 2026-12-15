@@ -14,5 +14,7 @@ export default defineConfig({
   retries: 0,
   reporter: [['line'], ['json', { outputFile: 'results/pa5/results.json' }]],
   outputDir: 'results/pa5/artifacts',
-  use: { ...devices['Desktop Chrome'], locale: 'vi-VN', timezoneId: 'Asia/Ho_Chi_Minh', screenshot: 'only-on-failure' },
+  // reducedMotion: the interface has a drifting sky and floating icons. With four headless browsers in parallel (no GPU) those animations
+  // take so much CPU that logins time out, so the tests run as a user who asked for less motion (the interface then shows a still sky).
+  use: { ...devices['Desktop Chrome'], locale: 'vi-VN', timezoneId: 'Asia/Ho_Chi_Minh', screenshot: 'only-on-failure', reducedMotion: 'reduce' },
 });
