@@ -1,0 +1,19 @@
+# Render Blueprint: chạy ứng dụng (Express + SQLite + giao diện đã build trong frontend/dist) trên gói miễn phí của Render.
+# Cách tạo dịch vụ: xem mục "Chạy cố định trên Render" trong README.md.
+services:
+  - type: web
+    name: petcare-platform
+    runtime: node
+    plan: free
+    region: singapore
+    # tsx (chạy TypeScript) là devDependency nên phải cài cả devDependencies.
+    buildCommand: npm --prefix backend ci --include=dev
+    # NODE_ENV=production: cookie đăng nhập có Secure và cổng /api/dev/outbox được đóng.
+    startCommand: NODE_ENV=production npm --prefix backend start
+    healthCheckPath: /api/health
+    # Không tự triển khai lại mỗi lần có commit mới (mỗi lần triển khai, dữ liệu mẫu về trạng thái ban đầu).
+    autoDeployTrigger: "off"
+    envVars:
+      # better-sqlite3 11.x chưa chạy trên Node 26; Render mặc định Node mới hơn, nên cố định bản đã kiểm thử.
+      - key: NODE_VERSION
+        value: "22.24.0"

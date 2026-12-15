@@ -1,7 +1,7 @@
 # Pet Care Platform – bản PA5 (Nhóm 12)
 
 Ứng dụng web kết nối chủ thú cưng với cơ sở chăm sóc thú cưng (spa, phòng khám thú y, khách sạn thú cưng): đặt lịch trực tuyến
-và một hồ sơ sức khỏe cho mỗi thú cưng. Bản này là kết quả Sprint 5 (v0.5.2): **backend Express + TypeScript**,
+và một hồ sơ sức khỏe cho mỗi thú cưng. Bản này là kết quả Sprint 5 (v0.5.3): **backend Express + TypeScript**,
 **frontend React + TypeScript**, cơ sở dữ liệu **SQLite** (chạy không cần cài đặt; đích triển khai là PostgreSQL, xem SAD mục 5).
 
 ## Chức năng đã chạy được (18 use case)
@@ -49,6 +49,21 @@ Tài khoản mẫu (mật khẩu `Password123`):
 E-mail (đặt lại mật khẩu, tài khoản nhân viên) không gửi ra ngoài mà nằm ở `GET /api/dev/outbox`
 (chỉ khi không chạy `NODE_ENV=production`). Bộ quét nhắc lịch chạy lúc 08:00 mỗi ngày; muốn chạy ngay khi thử:
 `POST /api/dev/reminders/scan`.
+
+## Chạy cố định trên Render (miễn phí)
+
+Tệp `render.yaml` ở thư mục gốc mô tả một dịch vụ web miễn phí của [Render](https://render.com), đặt ở Singapore. Để tạo dịch vụ
+(làm một lần, cần tài khoản Render đăng nhập bằng GitHub): **New → Blueprint** → chọn repository này, nhánh `main` → **Deploy Blueprint**.
+Sau vài phút Render cấp địa chỉ dạng `https://petcare-platform-xxxx.onrender.com`.
+
+- Giao diện lấy từ `frontend/dist` đã build sẵn, nên Render chỉ cài backend (`npm --prefix backend ci --include=dev`) rồi chạy `npm --prefix backend start`.
+- Gói miễn phí tự ngủ sau 15 phút không ai truy cập; người vào sau phải đợi khoảng một phút để bật lại. Hệ thống tệp là tạm thời,
+  nên mỗi lần ngủ, khởi động lại hoặc triển khai lại, cơ sở dữ liệu bị tạo lại với dữ liệu mẫu ban đầu.
+- Chạy với `NODE_ENV=production`: cookie đăng nhập có `Secure` và cổng `/api/dev/outbox` bị đóng (không lộ liên kết đặt lại mật khẩu).
+  Vì vậy trên bản này chưa dùng được các luồng cần đọc e-mail (UC24 quên mật khẩu, mật khẩu tạm của nhân viên mới ở UC14).
+  Muốn demo các luồng đó, chạy trên máy như mục trên.
+- Ai biết địa chỉ cũng đăng nhập được các tài khoản mẫu ở trên, kể cả quản trị viên.
+- `autoDeployTrigger: "off"`: sau khi merge `main` (ví dụ có bản phát hành mới), vào Render bấm **Manual Deploy** để cập nhật.
 
 ## Kiểm thử
 
