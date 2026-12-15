@@ -8,8 +8,13 @@ export class QrCodeGenerator {
     return crypto.randomBytes(9).toString('base64url');
   }
 
-  /** PNG image of the QR code, as a data URL. The code contains the address of the pet page. */
+  /** PNG image of the QR code, as a data URL, without quiet zone (the interface draws the frame). The code contains the address of the pet page. */
   async toDataUrl(qrCode: string): Promise<string> {
-    return QRCode.toDataURL(`https://petcare.example/pet/${qrCode}`, { margin: 1, width: 240 });
+    return QRCode.toDataURL(`https://petcare.example/pet/${qrCode}`, {
+      margin: 0,
+      width: 480,
+      errorCorrectionLevel: 'H', // high correction, so that the interface can place a small logo in the middle
+      color: { dark: '#2b2118', light: '#ffffff' },
+    });
   }
 }

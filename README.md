@@ -73,6 +73,8 @@ npm run dev          # Vite ở http://localhost:5173, gọi API ở cổng 3000
 npm run build        # tạo lại frontend/dist (chỉ PM commit, ở mỗi mốc phát hành)
 ```
 
+Giao diện dùng nền trời với mây trôi chậm và các biểu tượng kính mờ chuyển động nhẹ; khi hệ điều hành bật "giảm chuyển động" thì mọi hiệu ứng tự tắt. Ảnh thú cưng và cơ sở nằm trong `frontend/public/photos/` (ảnh từ [Pexels](https://www.pexels.com), giấy phép Pexels cho phép dùng miễn phí; danh sách tác giả ở `frontend/public/photos/CREDITS.md`). Nếu một ảnh không tải được, giao diện hiện biểu tượng thay thế.
+
 ## Cấu trúc thư mục
 
 ```

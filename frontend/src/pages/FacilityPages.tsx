@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { ApiError, get, post, type Availability, type BookingView, type FacilityDetail, type FacilitySummary, type FreeSlot, type Pet, type Service } from '../api';
 import { useAuth } from '../auth';
-import { Alert, ErrorBox, Field, PageTitle, Spinner } from '../components/ui';
+import { Alert, ErrorBox, facilityPhoto, Field, PageTitle, Photo, Spinner } from '../components/ui';
 import { TYPE_LABEL, formatDate, formatMoney, today, weekdayLabel } from '../format';
 import { FacilityReviews } from './ReviewPages';
 
@@ -12,7 +12,10 @@ type RatedFacilityDetail = FacilityDetail & { ratingCount: number };
 
 /** UC06 Search facilities: keyword, area, service type, price range filter and sorting; no login is needed. */
 export function FacilitiesPage() {
-  const [filters, setFilters] = useState(EMPTY_FILTERS);
+  // The service cards of the home page open the search with the type already chosen (?type=GROOMING).
+  const [params] = useSearchParams();
+  const typeFromLink = params.get('type') ?? '';
+  const [filters, setFilters] = useState({ ...EMPTY_FILTERS, type: ['GROOMING', 'VETERINARY', 'BOARDING'].includes(typeFromLink) ? typeFromLink : '' });
   const [results, setResults] = useState<FacilitySummary[] | null>(null);
   const [error, setError] = useState<unknown>(null);
 
@@ -117,6 +120,7 @@ export function FacilitiesPage() {
           <div className="stack">
             {results.map((f) => (
               <article key={f.id} className="card facility-card">
+                <Photo name={facilityPhoto(f.serviceTypes, f.id)} className="facility-cover" />
                 <h2>
                   <Link to={`/facilities/${f.id}`}>{f.name}</Link>
                 </h2>
@@ -261,7 +265,10 @@ export function FacilityDetailPage() {
 
   return (
     <>
-      <PageTitle title={f.name} />
+      <header className="cover-hero">
+        <Photo name={facilityPhoto(detail.services.map((s) => s.type), f.id)} className="cover-img" />
+        <h1>{f.name}</h1>
+      </header>
       <section className="card">
         <p>{f.description}</p>
         <dl className="facts">
